@@ -9,6 +9,8 @@ import {
 import { ToggleSwitch } from './components/ToggleSwitch';
 import { ViolationBadge } from './components/ViolationBadge';
 import { ColourBlindPicker } from './components/ColourBlindPicker';
+import { SeverityBreakdown } from './components/SeverityBreakdown';
+import { exportAsJSON, exportAsCSV, exportAsCompact } from './utils/exportReport';
 
 const SK = {
   AXE: 'axeEnabled',
@@ -64,7 +66,6 @@ const ScanIcon: React.FC = () => (
   <svg className="feature-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
     <circle cx="8.5" cy="8.5" r="5" stroke="currentColor" strokeWidth="1.5" />
     <path d="M13 13L17 17" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    {/* Checkmark inside lens */}
     <path
       d="M6.5 8.5l1.5 1.5 2.5-2.5"
       stroke="currentColor"
@@ -92,14 +93,12 @@ const TabOrderIcon: React.FC = () => (
 
 const ScreenReaderIcon: React.FC = () => (
   <svg className="feature-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-    {/* Speaker cone */}
     <path
       d="M4 7.5H2.5v5H4l3.5 2.5v-10L4 7.5z"
       stroke="currentColor"
       strokeWidth="1.5"
       strokeLinejoin="round"
     />
-    {/* Sound waves */}
     <path d="M12 7a4 4 0 010 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     <path d="M14.5 5a7 7 0 010 10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
   </svg>
@@ -108,13 +107,64 @@ const ScreenReaderIcon: React.FC = () => (
 const KeyboardIcon: React.FC = () => (
   <svg className="feature-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
     <rect x="2" y="5.5" width="16" height="9" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
-    {/* Key caps */}
     <path
       d="M5.5 9h1M9 9h1M12.5 9h1M7.5 12h5"
       stroke="currentColor"
       strokeWidth="1.5"
       strokeLinecap="round"
     />
+  </svg>
+);
+
+const SettingsIcon: React.FC = () => (
+  <svg
+    width="20"
+    height="20"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <circle cx="12" cy="12" r="3" />
+    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+  </svg>
+);
+
+const ExportIcon: React.FC = () => (
+  <svg
+    width="20"
+    height="20"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <polyline points="7 10 12 15 17 10" />
+    <line x1="12" y1="15" x2="12" y2="3" />
+  </svg>
+);
+
+const BackIcon: React.FC = () => (
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.5"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <line x1="19" y1="12" x2="5" y2="12" />
+    <polyline points="12 19 5 12 12 5" />
   </svg>
 );
 
@@ -163,10 +213,19 @@ const FEATURES: FeatureConfig[] = [
 ];
 
 export const Popup: React.FC = () => {
+  const [view, setView] = useState<'main' | 'settings'>('main');
   const [featureState, setFeatureState] = useState<FeatureState>(DEFAULT_FEATURE_STATE);
   const [violationCount, setViolationCount] = useState(0);
   const [connected, setConnected] = useState(false);
   const [contentScriptMissing, setContentScriptMissing] = useState(false);
+
+  // Settings Panel states
+  const [showBadgeCount, setShowBadgeCount] = useState(true);
+  const [autoScan, setAutoScan] = useState(true);
+  const [persistLastScan, setPersistLastScan] = useState(true);
+
+  // Export dropdown state
+  const [exportDropdownOpen, setExportDropdownOpen] = useState(false);
 
   useEffect(() => {
     const init = async (): Promise<void> => {
@@ -179,6 +238,9 @@ export const Popup: React.FC = () => {
         SK.SCREEN_READER,
         SK.KEYBOARD_ONLY,
         SK.COLOUR_BLIND,
+        'showBadgeCount',
+        'autoScan',
+        'persistLastScan',
       ];
       if (activeTabId !== null) {
         storageKeys.push(`violationCount_${activeTabId}`);
@@ -193,6 +255,11 @@ export const Popup: React.FC = () => {
         keyboardOnlyEnabled: stored[SK.KEYBOARD_ONLY] === true,
         colourBlindMode: (stored[SK.COLOUR_BLIND] as ColourBlindMode | undefined) ?? 'none',
       });
+
+      // Load settings
+      setShowBadgeCount(stored.showBadgeCount !== false);
+      setAutoScan(stored.autoScan !== false);
+      setPersistLastScan(stored.persistLastScan !== false);
 
       // Populate the count immediately from the last persisted scan result
       if (activeTabId !== null) {
@@ -222,6 +289,23 @@ export const Popup: React.FC = () => {
     chrome.runtime.onMessage.addListener(handleMessage);
     return () => chrome.runtime.onMessage.removeListener(handleMessage);
   }, []);
+
+  useEffect(() => {
+    if (!exportDropdownOpen) return;
+
+    const handleGlobalClick = () => {
+      setExportDropdownOpen(false);
+    };
+
+    const timer = setTimeout(() => {
+      document.addEventListener('click', handleGlobalClick);
+    }, 10);
+
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('click', handleGlobalClick);
+    };
+  }, [exportDropdownOpen]);
 
   const handleToggle = useCallback(
     async (feature: FeatureConfig, currentValue: boolean): Promise<void> => {
@@ -277,6 +361,50 @@ export const Popup: React.FC = () => {
     }
   }, []);
 
+  const handleToggleShowBadgeCount = useCallback(async () => {
+    const nextValue = !showBadgeCount;
+    await chrome.storage.local.set({ showBadgeCount: nextValue });
+    setShowBadgeCount(nextValue);
+  }, [showBadgeCount]);
+
+  const handleToggleAutoScan = useCallback(async () => {
+    const nextValue = !autoScan;
+    await chrome.storage.local.set({ autoScan: nextValue });
+    setAutoScan(nextValue);
+  }, [autoScan]);
+
+  const handleTogglePersistLastScan = useCallback(async () => {
+    const nextValue = !persistLastScan;
+    await chrome.storage.local.set({ persistLastScan: nextValue });
+    setPersistLastScan(nextValue);
+  }, [persistLastScan]);
+
+  const handleResetSettings = useCallback(async () => {
+    await chrome.storage.local.set({
+      showBadgeCount: true,
+      autoScan: true,
+      persistLastScan: true,
+    });
+    setShowBadgeCount(true);
+    setAutoScan(true);
+    setPersistLastScan(true);
+  }, []);
+
+  const handleExportJSONClick = useCallback(async () => {
+    setExportDropdownOpen(false);
+    await exportAsJSON();
+  }, []);
+
+  const handleExportCSVClick = useCallback(async () => {
+    setExportDropdownOpen(false);
+    await exportAsCSV();
+  }, []);
+
+  const handleExportCompactClick = useCallback(async () => {
+    setExportDropdownOpen(false);
+    await exportAsCompact();
+  }, []);
+
   const severityClass =
     violationCount === 0
       ? 'violation-bar--green'
@@ -301,51 +429,186 @@ export const Popup: React.FC = () => {
         </div>
       </header>
 
-      <div className={`violation-bar ${severityClass}`}>
-        <ViolationBadge count={violationCount} />
-      </div>
+      {view === 'main' ? (
+        <>
+          <div className={`violation-bar ${severityClass}`}>
+            <ViolationBadge count={violationCount} />
+          </div>
 
-      <section className="features-section" aria-label="Accessibility feature toggles">
-        {FEATURES.map((feature) => {
-          const isOn = featureState[feature.key];
-          return (
-            <div key={feature.key} className="feature-row">
-              <div className="feature-info">
-                <feature.Icon />
-                <div className="feature-text">
-                  <span className="feature-name">{feature.name}</span>
-                  <span className="feature-desc">{feature.description}</span>
+          <SeverityBreakdown />
+
+          <section className="features-section" aria-label="Accessibility feature toggles">
+            {FEATURES.map((feature) => {
+              const isOn = featureState[feature.key];
+              return (
+                <div key={feature.key} className="feature-row">
+                  <div className="feature-info">
+                    <feature.Icon />
+                    <div className="feature-text">
+                      <span className="feature-name">{feature.name}</span>
+                      <span className="feature-desc">{feature.description}</span>
+                    </div>
+                  </div>
+                  <div className="feature-toggle">
+                    <ToggleSwitch
+                      checked={isOn}
+                      onChange={() => void handleToggle(feature, isOn)}
+                      label={`Toggle ${feature.name}`}
+                    />
+                  </div>
                 </div>
+              );
+            })}
+          </section>
+
+          <div className="colour-blind-section">
+            <ColourBlindPicker
+              value={featureState.colourBlindMode}
+              onChange={(mode) => void handleColourBlindChange(mode)}
+            />
+          </div>
+
+          {contentScriptMissing && (
+            <div className="reload-warning" role="alert">
+              Reload the page to activate features
+            </div>
+          )}
+        </>
+      ) : (
+        <section className="settings-panel" role="region" aria-label="Settings">
+          <div className="settings-header">
+            <button
+              type="button"
+              className="settings-back-btn"
+              onClick={() => setView('main')}
+              aria-label="Back to main view"
+            >
+              <BackIcon />
+            </button>
+            <h2 className="settings-title">Extension Settings</h2>
+          </div>
+
+          <div className="settings-list">
+            <div className="settings-row">
+              <div className="settings-info">
+                <span className="settings-name">Show violation count on badge</span>
+                <span className="settings-desc">
+                  Display active badge counts on the extension icon
+                </span>
               </div>
-              <div className="feature-toggle">
+              <div className="settings-toggle">
                 <ToggleSwitch
-                  checked={isOn}
-                  onChange={() => void handleToggle(feature, isOn)}
-                  label={`Toggle ${feature.name}`}
+                  checked={showBadgeCount}
+                  onChange={() => void handleToggleShowBadgeCount()}
+                  label="Toggle show violation count on badge"
                 />
               </div>
             </div>
-          );
-        })}
-      </section>
 
-      <div className="colour-blind-section">
-        <ColourBlindPicker
-          value={featureState.colourBlindMode}
-          onChange={(mode) => void handleColourBlindChange(mode)}
-        />
-      </div>
+            <div className="settings-row">
+              <div className="settings-info">
+                <span className="settings-name">Auto-scan on page load</span>
+                <span className="settings-desc">
+                  Automatically analyze the page when it finishes loading
+                </span>
+              </div>
+              <div className="settings-toggle">
+                <ToggleSwitch
+                  checked={autoScan}
+                  onChange={() => void handleToggleAutoScan()}
+                  label="Toggle auto-scan on page load"
+                />
+              </div>
+            </div>
 
-      {contentScriptMissing && (
-        <div className="reload-warning" role="alert">
-          Reload the page to activate features
-        </div>
+            <div className="settings-row">
+              <div className="settings-info">
+                <span className="settings-name">Persist last scan results</span>
+                <span className="settings-desc">
+                  Keep scan counts and violations across page sessions
+                </span>
+              </div>
+              <div className="settings-toggle">
+                <ToggleSwitch
+                  checked={persistLastScan}
+                  onChange={() => void handleTogglePersistLastScan()}
+                  label="Toggle persist last scan results"
+                />
+              </div>
+            </div>
+
+            <div className="settings-reset-container">
+              <button
+                type="button"
+                className="settings-reset-btn"
+                onClick={() => void handleResetSettings()}
+              >
+                Reset All Settings
+              </button>
+            </div>
+          </div>
+        </section>
       )}
 
       <footer className="popup-footer">
-        <button type="button" className="open-report-btn" onClick={() => void handleOpenReport()}>
-          Open Full Report
-        </button>
+        <div className="footer-layout">
+          <button type="button" className="open-report-btn" onClick={() => void handleOpenReport()}>
+            Open Full Report
+          </button>
+
+          <div className="footer-actions">
+            <div className="export-container">
+              <button
+                type="button"
+                className={`footer-icon-btn ${exportDropdownOpen ? 'footer-icon-btn--active' : ''}`}
+                onClick={() => setExportDropdownOpen(!exportDropdownOpen)}
+                aria-label="Export report"
+                aria-haspopup="menu"
+                aria-expanded={exportDropdownOpen}
+              >
+                <ExportIcon />
+              </button>
+
+              {exportDropdownOpen && (
+                <div className="export-dropdown" role="menu" aria-label="Export options">
+                  <button
+                    type="button"
+                    className="export-item"
+                    role="menuitem"
+                    onClick={() => void handleExportJSONClick()}
+                  >
+                    Export JSON
+                  </button>
+                  <button
+                    type="button"
+                    className="export-item"
+                    role="menuitem"
+                    onClick={() => void handleExportCompactClick()}
+                  >
+                    Export Compact JSON
+                  </button>
+                  <button
+                    type="button"
+                    className="export-item"
+                    role="menuitem"
+                    onClick={() => void handleExportCSVClick()}
+                  >
+                    Export CSV
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className={`footer-icon-btn ${view === 'settings' ? 'footer-icon-btn--active' : ''}`}
+              onClick={() => setView(view === 'main' ? 'settings' : 'main')}
+              aria-label="Settings"
+            >
+              <SettingsIcon />
+            </button>
+          </div>
+        </div>
       </footer>
     </div>
   );

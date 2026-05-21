@@ -690,9 +690,13 @@ const init = (): void => {
   setupColourBlindPostMessageBridge();
   setupKeyboardModePostMessageBridge();
   initHighlighter();
-  void runAndReportScan();
 
   void (async () => {
+    const autoScan = await getFromStorage<boolean>('autoScan');
+    if (autoScan !== false) {
+      await runAndReportScan();
+    }
+
     const tabOrderEnabled = await getFromStorage<boolean>('tabOrderEnabled');
     if (tabOrderEnabled) {
       renderTabOrder();

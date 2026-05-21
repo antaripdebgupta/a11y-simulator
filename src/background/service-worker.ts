@@ -46,7 +46,11 @@ export const getBadgeState = (count: number): { text: string; color: string } =>
 
 const updateBadge = async (tabId: number | undefined, count: number): Promise<void> => {
   const normalizedCount = normalizeCount(count);
-  const text = normalizedCount === 0 ? '' : toBadgeText(normalizedCount);
+
+  const showBadgeRes = await chrome.storage.local.get('showBadgeCount');
+  const showBadge = showBadgeRes.showBadgeCount !== false;
+
+  const text = !showBadge || normalizedCount === 0 ? '' : toBadgeText(normalizedCount);
 
   let color: string = BADGE_COLORS.safe;
   if (normalizedCount >= 5) {
@@ -64,8 +68,12 @@ const updateBadge = async (tabId: number | undefined, count: number): Promise<vo
 };
 
 const resetBadge = async (tabId: number): Promise<void> => {
+  const showBadgeRes = await chrome.storage.local.get('showBadgeCount');
+  const showBadge = showBadgeRes.showBadgeCount !== false;
+
+  const text = showBadge ? '...' : '';
   await chrome.action.setBadgeBackgroundColor({ color: BADGE_COLORS.idle, tabId });
-  await chrome.action.setBadgeText({ text: '...', tabId });
+  await chrome.action.setBadgeText({ text, tabId });
 };
 
 const handleViolationMessage = async (
@@ -229,12 +237,36 @@ const setupListeners = (): void => {
       void resetBadge(tabId).catch((error) => {
         console.error('[Service Worker] Failed to reset badge:', error);
       });
-      void chrome.storage.local.remove(`violationCount_${tabId}`);
+
+      chrome.storage.local.get('persistLastScan', (result) => {
+        const persist = result.persistLastScan !== false;
+        if (!persist) {
+          void chrome.storage.local.remove([
+            `violationCount_${tabId}`,
+            `violations_${tabId}`,
+            'a11y_severity_counts',
+          ]);
+        }
+      });
     }
   });
 
   chrome.tabs.onRemoved.addListener((tabId) => {
-    void chrome.storage.local.remove(`violationCount_${tabId}`);
+    void chrome.storage.local.remove([`violationCount_${tabId}`, `violations_${tabId}`]);
+  });
+
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName === 'local' && changes.showBadgeCount) {
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        const activeTab = tabs[0];
+        if (activeTab?.id) {
+          chrome.storage.local.get(`violationCount_${activeTab.id}`, (result) => {
+            const count = (result as Record<string, any>)[`violationCount_${activeTab.id}`] ?? 0;
+            void updateBadge(activeTab.id, Number(count));
+          });
+        }
+      });
+    }
   });
 };
 

@@ -46,9 +46,7 @@ export const ViolationBadge: React.FC<ViolationBadgeProps> = ({ count }) => {
       >
         {count}
       </span>
-      <span className="violation-label" style={{ color }}>
-        WCAG violations on this page
-      </span>
+      <span className="violation-label">WCAG violations on this page</span>
     </div>
   );
 };

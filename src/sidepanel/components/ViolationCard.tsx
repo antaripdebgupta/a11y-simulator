@@ -32,6 +32,15 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation }) => {
   const impact = violation.impact ?? 'minor';
   const impactStyle: ImpactStyle = IMPACT_STYLES[impact] ?? FALLBACK_IMPACT_STYLE;
 
+  const wcagLevel = useMemo(() => {
+    const tags = violation.tags || [];
+    if (tags.includes('wcag2aaa')) return 'AAA';
+    if (tags.includes('wcag22aa')) return 'WCAG 2.2 AA';
+    if (tags.includes('wcag2aa')) return 'AA';
+    if (tags.includes('wcag2a')) return 'A';
+    return 'best-practice';
+  }, [violation.tags]);
+
   const allSelectors = useMemo((): string[] => {
     return violation.nodes
       .flatMap((node) => node.target.map(resolveSelector))
@@ -69,6 +78,22 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation }) => {
         >
           {impactStyle.label}
         </span>
+        {wcagLevel === 'AAA' && (
+          <span
+            className="impact-pill"
+            style={{
+              backgroundColor: '#f3f4f6',
+              color: '#4b5563',
+              border: '1px solid #d1d5db',
+              textTransform: 'none',
+              fontWeight: 500,
+            }}
+            title="Your target conformance level is likely AA. This is shown for completeness."
+            aria-label="AAA — informational"
+          >
+            AAA — informational
+          </span>
+        )}
         <code className="violation-card__id">{violation.id}</code>
       </header>
 

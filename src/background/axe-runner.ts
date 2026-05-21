@@ -175,6 +175,31 @@ export const runAxeScanForTab = async (tabId: number): Promise<Result[]> => {
     const violations = toResultArray(scanResult[0]?.result);
     console.debug(`[Axe Runner] Returning ${violations.length} violations`);
     logViolationRules(violations);
+
+    // Compute severity breakdown counts
+    const counts = { critical: 0, serious: 0, moderate: 0, minor: 0 };
+    violations.forEach((v) => {
+      const impact = v.impact;
+      if (
+        impact === 'critical' ||
+        impact === 'serious' ||
+        impact === 'moderate' ||
+        impact === 'minor'
+      ) {
+        counts[impact]++;
+      }
+    });
+
+    try {
+      await chrome.storage.local.set({
+        a11y_severity_counts: counts,
+        [`violations_${tabId}`]: violations,
+        [`violationCount_${tabId}`]: violations.length,
+      });
+    } catch (err) {
+      console.error('[Axe Runner] Failed to save scan results/counts to storage:', err);
+    }
+
     return violations;
   } catch (error) {
     const errorMsg = error instanceof Error ? error.message : String(error);
