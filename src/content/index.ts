@@ -3,6 +3,7 @@ import { renderTabOrder, clearTabOrder } from './tab-order';
 import { initScreenReader, destroyScreenReader, isScreenReaderActive } from './screen-reader';
 import { applyColourBlindFilter, type ColourBlindMode } from './colour-blind';
 import { enableKeyboardOnly, disableKeyboardOnly, isKeyboardOnlyActive } from './keyboard-mode';
+import { enableFocusIndicators, disableFocusIndicators } from './focus-indicators';
 import { initHighlighter } from './highlighter';
 import { buildAriaTree } from './aria-tree';
 import {
@@ -15,10 +16,12 @@ import {
   type ToggleScreenReaderPayload,
   type SetColourBlindModePayload,
   type ToggleKeyboardOnlyPayload,
+  type ToggleFocusIndicatorsPayload,
 } from '../shared/messages';
 import { getFromStorage, setInStorage } from '../shared/storage';
 import './styles/colour-blind.css';
 import './styles/keyboard-mode.css';
+import './styles/focus-indicators.css';
 
 type TabOrderBridgeAction = 'enable' | 'disable' | 'status' | 'verify';
 
@@ -259,6 +262,21 @@ const handleMessage = (
     } else {
       disableKeyboardOnly();
       void setInStorage('keyboardOnlyEnabled', false);
+    }
+
+    sendResponse({ success: true });
+    return;
+  }
+
+  if (message.type === MessageType.TOGGLE_FOCUS_INDICATORS) {
+    const payload = message.payload as ToggleFocusIndicatorsPayload;
+
+    if (payload.enabled) {
+      enableFocusIndicators();
+      void setInStorage('focusIndicatorsEnabled', true);
+    } else {
+      disableFocusIndicators();
+      void setInStorage('focusIndicatorsEnabled', false);
     }
 
     sendResponse({ success: true });
@@ -715,6 +733,11 @@ const init = (): void => {
     const keyboardOnlyEnabled = await getFromStorage<boolean>('keyboardOnlyEnabled');
     if (keyboardOnlyEnabled) {
       enableKeyboardOnly();
+    }
+
+    const focusIndicatorsEnabled = await getFromStorage<boolean>('focusIndicatorsEnabled');
+    if (focusIndicatorsEnabled) {
+      enableFocusIndicators();
     }
   })();
 

@@ -17,6 +17,7 @@ const SK = {
   TAB_ORDER: 'tabOrderEnabled',
   SCREEN_READER: 'screenReaderEnabled',
   KEYBOARD_ONLY: 'keyboardOnlyEnabled',
+  FOCUS_INDICATORS: 'focusIndicatorsEnabled',
   COLOUR_BLIND: 'colourBlindMode',
 } as const;
 
@@ -25,6 +26,7 @@ interface FeatureState {
   tabOrderEnabled: boolean;
   screenReaderEnabled: boolean;
   keyboardOnlyEnabled: boolean;
+  focusIndicatorsEnabled: boolean;
   colourBlindMode: ColourBlindMode;
 }
 
@@ -33,6 +35,7 @@ const DEFAULT_FEATURE_STATE: FeatureState = {
   tabOrderEnabled: false,
   screenReaderEnabled: false,
   keyboardOnlyEnabled: false,
+  focusIndicatorsEnabled: false,
   colourBlindMode: 'none',
 };
 
@@ -113,6 +116,16 @@ const KeyboardIcon: React.FC = () => (
       strokeWidth="1.5"
       strokeLinecap="round"
     />
+  </svg>
+);
+
+const FocusIcon: React.FC = () => (
+  <svg className="feature-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <circle cx="10" cy="10" r="3" stroke="currentColor" strokeWidth="1.5" />
+    <path d="M10 2v3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    <path d="M10 15v3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    <path d="M2 10h3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    <path d="M15 10h3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
   </svg>
 );
 
@@ -210,6 +223,14 @@ const FEATURES: FeatureConfig[] = [
     name: 'Keyboard Only',
     description: 'Block mouse, enforce keys',
   },
+  {
+    key: 'focusIndicatorsEnabled',
+    storageKey: SK.FOCUS_INDICATORS,
+    messageType: MessageType.TOGGLE_FOCUS_INDICATORS,
+    Icon: FocusIcon,
+    name: 'Focus Indicators',
+    description: 'Highlight missing or weak focus styles (WCAG 2.4.7)',
+  },
 ];
 
 export const Popup: React.FC = () => {
@@ -237,6 +258,7 @@ export const Popup: React.FC = () => {
         SK.TAB_ORDER,
         SK.SCREEN_READER,
         SK.KEYBOARD_ONLY,
+        SK.FOCUS_INDICATORS,
         SK.COLOUR_BLIND,
         'showBadgeCount',
         'autoScan',
@@ -253,6 +275,7 @@ export const Popup: React.FC = () => {
         tabOrderEnabled: stored[SK.TAB_ORDER] === true,
         screenReaderEnabled: stored[SK.SCREEN_READER] === true,
         keyboardOnlyEnabled: stored[SK.KEYBOARD_ONLY] === true,
+        focusIndicatorsEnabled: stored[SK.FOCUS_INDICATORS] === true,
         colourBlindMode: (stored[SK.COLOUR_BLIND] as ColourBlindMode | undefined) ?? 'none',
       });
 

@@ -10,6 +10,7 @@ export enum MessageType {
   TOGGLE_SCREEN_READER = 'TOGGLE_SCREEN_READER',
   SET_COLOUR_BLIND_MODE = 'SET_COLOUR_BLIND_MODE',
   TOGGLE_KEYBOARD_ONLY = 'TOGGLE_KEYBOARD_ONLY',
+  TOGGLE_FOCUS_INDICATORS = 'TOGGLE_FOCUS_INDICATORS',
   /** Scroll to and flash a red outline on an element by CSS selector */
   HIGHLIGHT_ELEMENT = 'HIGHLIGHT_ELEMENT',
   /** Request a serialised ARIA/accessibility tree of the active page */
@@ -42,6 +43,10 @@ export interface ToggleScreenReaderPayload {
 }
 
 export interface ToggleKeyboardOnlyPayload {
+  enabled: boolean;
+}
+
+export interface ToggleFocusIndicatorsPayload {
   enabled: boolean;
 }
 

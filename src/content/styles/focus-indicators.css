@@ -1,0 +1,15 @@
+/* Focus Indicators — WCAG 2.4.7 focus-visible check
+ * Blue  = element already has a focus style (enhanced visibility)
+ * Red   = element has NO focus style (violation) */
+
+[data-a11y-focus-tracked]:focus {
+  outline: 3px solid #1a73e8 !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 5px rgba(26, 115, 232, 0.25) !important;
+}
+
+[data-a11y-focus-violation='true']:focus {
+  outline: 3px solid #dc2626 !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 5px rgba(220, 38, 38, 0.25) !important;
+}
