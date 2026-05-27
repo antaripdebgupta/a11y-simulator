@@ -43,5 +43,14 @@
   ],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'"
+  },
+  "commands": {
+    "toggle-sidepanel": {
+      "suggested_key": {
+        "default": "Alt+Shift+A"
+      },
+      "description": "Open Accessibility Simulator Side Panel"
+    }
   }
 }
+

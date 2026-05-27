@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import type { Result } from 'axe-core';
 import { MessageType } from '../../shared/messages';
 import { sendToActiveTab } from '../../shared/messaging';
@@ -28,6 +28,67 @@ const resolveSelector = (raw: unknown): string | undefined => {
   return undefined;
 };
 
+const CopyIcon: React.FC = () => (
+  <svg
+    width="12"
+    height="12"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.5"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </svg>
+);
+
+const CheckIcon: React.FC = () => (
+  <svg
+    width="12"
+    height="12"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="#16a34a"
+    strokeWidth="3"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <polyline points="20 6 9 17 4 12" />
+  </svg>
+);
+
+const CopyButton: React.FC<{ text: string }> = ({ text }) => {
+  const [state, setState] = useState<'idle' | 'copied'>('idle');
+
+  const handleCopy = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setState('copied');
+      setTimeout(() => {
+        setState('idle');
+      }, 1500);
+    } catch (err) {
+      console.error('Failed to copy text:', err);
+    }
+  }, [text]);
+
+  return (
+    <button
+      className="copy-selector-btn"
+      aria-label="Copy CSS selector"
+      title={text}
+      onClick={handleCopy}
+      type="button"
+    >
+      {state === 'copied' ? <CheckIcon /> : <CopyIcon />}
+    </button>
+  );
+};
+
 export const ViolationCard: React.FC<ViolationCardProps> = ({ violation }) => {
   const impact = violation.impact ?? 'minor';
   const impactStyle: ImpactStyle = IMPACT_STYLES[impact] ?? FALLBACK_IMPACT_STYLE;
@@ -49,6 +110,63 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation }) => {
 
   const firstSelector = allSelectors[0];
   const nodeCount = violation.nodes.length;
+
+  const [isIgnored, setIsIgnored] = useState(false);
+
+  const loadIgnoreStatus = useCallback(async () => {
+    if (!firstSelector) return;
+    try {
+      const stored = await chrome.storage.local.get('ignoredViolations');
+      const ignoredMap: Record<string, string[]> =
+        (stored.ignoredViolations as Record<string, string[]>) || {};
+      const ignoredRules = ignoredMap[firstSelector] || [];
+      setIsIgnored(ignoredRules.includes(violation.id));
+    } catch (err) {
+      console.error('[ViolationCard] Failed to load ignore status:', err);
+    }
+  }, [firstSelector, violation.id]);
+
+  useEffect(() => {
+    void loadIgnoreStatus();
+
+    const handleIgnoredUpdated = () => {
+      void loadIgnoreStatus();
+    };
+
+    window.addEventListener('a11y:ignored-updated', handleIgnoredUpdated);
+    return () => {
+      window.removeEventListener('a11y:ignored-updated', handleIgnoredUpdated);
+    };
+  }, [loadIgnoreStatus]);
+
+  const handleToggleIgnore = useCallback(async () => {
+    if (!firstSelector) return;
+    try {
+      const stored = await chrome.storage.local.get('ignoredViolations');
+      const ignoredMap: Record<string, string[]> =
+        (stored.ignoredViolations as Record<string, string[]>) || {};
+      const ignoredRules = ignoredMap[firstSelector] || [];
+
+      let nextRules: string[];
+      if (ignoredRules.includes(violation.id)) {
+        nextRules = ignoredRules.filter((r) => r !== violation.id);
+      } else {
+        nextRules = [...ignoredRules, violation.id];
+      }
+
+      const nextMap = { ...ignoredMap };
+      if (nextRules.length === 0) {
+        delete nextMap[firstSelector];
+      } else {
+        nextMap[firstSelector] = nextRules;
+      }
+
+      await chrome.storage.local.set({ ignoredViolations: nextMap });
+      window.dispatchEvent(new window.CustomEvent('a11y:ignored-updated'));
+    } catch (err) {
+      console.error('[ViolationCard] Failed to toggle ignore:', err);
+    }
+  }, [firstSelector, violation.id]);
 
   const handleHighlight = useCallback(async (): Promise<void> => {
     if (allSelectors.length === 0) return;
@@ -103,8 +221,9 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation }) => {
         <div className="violation-card__selector">
           <span className="violation-card__selector-label">Element:</span>
           <code className="violation-card__selector-code" title={firstSelector}>
-            {firstSelector}
+            {firstSelector.length > 48 ? `${firstSelector.slice(0, 45)}...` : firstSelector}
           </code>
+          <CopyButton text={firstSelector} />
           {nodeCount > 1 && (
             <span className="violation-card__node-count">{nodeCount} elements affected</span>
           )}
@@ -123,14 +242,24 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation }) => {
         </a>
 
         {firstSelector && (
-          <button
-            className="violation-card__highlight-btn"
-            onClick={() => void handleHighlight()}
-            type="button"
-            aria-label={`Highlight element: ${firstSelector}`}
-          >
-            Highlight
-          </button>
+          <>
+            <button
+              className="violation-card__ignore-btn"
+              onClick={handleToggleIgnore}
+              type="button"
+              aria-label={`${isIgnored ? 'Unignore' : 'Ignore'} violation: ${violation.id}`}
+            >
+              {isIgnored ? 'Unignore' : 'Ignore'}
+            </button>
+            <button
+              className="violation-card__highlight-btn"
+              onClick={() => void handleHighlight()}
+              type="button"
+              aria-label={`Highlight element: ${firstSelector}`}
+            >
+              Highlight
+            </button>
+          </>
         )}
       </footer>
     </article>

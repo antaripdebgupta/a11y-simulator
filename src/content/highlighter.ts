@@ -3,9 +3,12 @@ import { MessageType, type Message, type HighlightElementPayload } from '../shar
 const HIGHLIGHT_DURATION_MS = 2000;
 const OUTLINE_STYLE = '3px solid #DC2626';
 const OUTLINE_OFFSET = '3px';
+const STYLE_ID = 'a11y-highlighter-style';
 
 const activeHighlights = new Set<HTMLElement>();
+const pulsedElements = new Set<HTMLElement>();
 let highlightTimeout: ReturnType<typeof setTimeout> | null = null;
+let pulseTimeout: ReturnType<typeof setTimeout> | null = null;
 
 const isValidSelector = (selector: string): boolean => {
   if (!selector.trim()) return false;
@@ -33,10 +36,42 @@ const createOverlay = (): HTMLDivElement => {
   return overlay;
 };
 
+const injectStyles = (): void => {
+  if (document.getElementById(STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = STYLE_ID;
+  style.textContent = `
+    @keyframes a11y-pulse {
+      0% {
+        outline: 3px solid #3b82f6;
+        outline-offset: 2px;
+      }
+      50% {
+        outline: 3px solid #1d4ed8;
+        outline-offset: 6px;
+        box-shadow: 0 0 0 8px rgba(59, 130, 246, 0.4);
+      }
+      100% {
+        outline: 3px solid #3b82f6;
+        outline-offset: 2px;
+      }
+    }
+    .a11y-highlight-pulse {
+      animation: a11y-pulse 0.6s ease-in-out 3 !important;
+    }
+  `.trim();
+  const target = document.head || document.documentElement;
+  target.appendChild(style);
+};
+
 const clearAllHighlights = (): void => {
   if (highlightTimeout) {
     clearTimeout(highlightTimeout);
     highlightTimeout = null;
+  }
+  if (pulseTimeout) {
+    clearTimeout(pulseTimeout);
+    pulseTimeout = null;
   }
 
   activeHighlights.forEach((element) => {
@@ -45,12 +80,19 @@ const clearAllHighlights = (): void => {
     element.removeAttribute('data-a11y-highlighted');
   });
 
+  pulsedElements.forEach((element) => {
+    element.classList.remove('a11y-highlight-pulse');
+  });
+  pulsedElements.clear();
+
   document.querySelectorAll('[data-a11y-overlay]').forEach((el) => el.remove());
 
   activeHighlights.clear();
 };
 
 const highlightElements = (elements: HTMLElement[]): void => {
+  injectStyles();
+
   elements.forEach((element) => {
     // Store the outline value as a single element.style.outline assignment — never accumulate
     element.style.outline = OUTLINE_STYLE;
@@ -59,6 +101,10 @@ const highlightElements = (elements: HTMLElement[]): void => {
     // Set data-a11y-highlighted="true" on the element when highlighting, remove it in clearAllHighlights()
     element.setAttribute('data-a11y-highlighted', 'true');
     activeHighlights.add(element);
+
+    // Apply a pulse CSS animation to the element
+    element.classList.add('a11y-highlight-pulse');
+    pulsedElements.add(element);
 
     // Create and position overlay relative to the document
     const rect = element.getBoundingClientRect();
@@ -78,6 +124,14 @@ const highlightElements = (elements: HTMLElement[]): void => {
   if (firstElement) {
     firstElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
+
+  pulseTimeout = setTimeout(() => {
+    pulsedElements.forEach((element) => {
+      element.classList.remove('a11y-highlight-pulse');
+    });
+    pulsedElements.clear();
+    pulseTimeout = null;
+  }, 1800);
 
   highlightTimeout = setTimeout(clearAllHighlights, HIGHLIGHT_DURATION_MS);
 };

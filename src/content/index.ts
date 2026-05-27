@@ -218,10 +218,10 @@ const handleMessage = (
 
     if (payload.enabled) {
       renderTabOrder();
-      void setInStorage('tabOrderEnabled', true);
+      void setInStorage('tabOrderEnabled', true, 'sync');
     } else {
       clearTabOrder();
-      void setInStorage('tabOrderEnabled', false);
+      void setInStorage('tabOrderEnabled', false, 'sync');
     }
 
     sendResponse({ success: true });
@@ -233,10 +233,10 @@ const handleMessage = (
 
     if (payload.enabled) {
       initScreenReader();
-      void setInStorage('screenReaderEnabled', true);
+      void setInStorage('screenReaderEnabled', true, 'sync');
     } else {
       destroyScreenReader();
-      void setInStorage('screenReaderEnabled', false);
+      void setInStorage('screenReaderEnabled', false, 'sync');
     }
 
     sendResponse({ success: true });
@@ -247,7 +247,7 @@ const handleMessage = (
     const payload = message.payload as SetColourBlindModePayload;
 
     applyColourBlindFilter(payload.mode);
-    void setInStorage('colourBlindMode', payload.mode);
+    void setInStorage('colourBlindMode', payload.mode, 'sync');
 
     sendResponse({ success: true });
     return;
@@ -258,10 +258,10 @@ const handleMessage = (
 
     if (payload.enabled) {
       enableKeyboardOnly();
-      void setInStorage('keyboardOnlyEnabled', true);
+      void setInStorage('keyboardOnlyEnabled', true, 'sync');
     } else {
       disableKeyboardOnly();
-      void setInStorage('keyboardOnlyEnabled', false);
+      void setInStorage('keyboardOnlyEnabled', false, 'sync');
     }
 
     sendResponse({ success: true });
@@ -273,10 +273,10 @@ const handleMessage = (
 
     if (payload.enabled) {
       enableFocusIndicators();
-      void setInStorage('focusIndicatorsEnabled', true);
+      void setInStorage('focusIndicatorsEnabled', true, 'sync');
     } else {
       disableFocusIndicators();
-      void setInStorage('focusIndicatorsEnabled', false);
+      void setInStorage('focusIndicatorsEnabled', false, 'sync');
     }
 
     sendResponse({ success: true });
@@ -590,7 +590,7 @@ const setupColourBlindPostMessageBridge = (): void => {
             break;
           }
           applyColourBlindFilter(mode);
-          void setInStorage('colourBlindMode', mode);
+          void setInStorage('colourBlindMode', mode, 'sync');
           response.mode = mode;
           response.message =
             mode === 'none' ? 'Colour blind filter removed' : `Applied ${mode} filter`;
@@ -624,7 +624,7 @@ const setupColourBlindPostMessageBridge = (): void => {
         }
         case 'clear':
           applyColourBlindFilter('none');
-          void setInStorage('colourBlindMode', 'none');
+          void setInStorage('colourBlindMode', 'none', 'sync');
           response.mode = 'none';
           response.message = 'Colour blind filter cleared';
           break;
@@ -669,14 +669,14 @@ const setupKeyboardModePostMessageBridge = (): void => {
       switch (maybeRequest.action) {
         case 'enable':
           enableKeyboardOnly();
-          void setInStorage('keyboardOnlyEnabled', true);
+          void setInStorage('keyboardOnlyEnabled', true, 'sync');
           response.active = true;
           response.message =
             'Keyboard-only mode enabled. Mouse events are now blocked. Use Tab/Shift+Tab to navigate.';
           break;
         case 'disable':
           disableKeyboardOnly();
-          void setInStorage('keyboardOnlyEnabled', false);
+          void setInStorage('keyboardOnlyEnabled', false, 'sync');
           response.active = false;
           response.message = 'Keyboard-only mode disabled. Mouse events restored.';
           break;
@@ -710,32 +710,48 @@ const init = (): void => {
   initHighlighter();
 
   void (async () => {
-    const autoScan = await getFromStorage<boolean>('autoScan');
+    const autoScan = await getFromStorage<boolean>('autoScan', undefined, 'sync');
     if (autoScan !== false) {
       await runAndReportScan();
     }
 
-    const tabOrderEnabled = await getFromStorage<boolean>('tabOrderEnabled');
+    const tabOrderEnabled = await getFromStorage<boolean>('tabOrderEnabled', undefined, 'sync');
     if (tabOrderEnabled) {
       renderTabOrder();
     }
 
-    const screenReaderEnabled = await getFromStorage<boolean>('screenReaderEnabled');
+    const screenReaderEnabled = await getFromStorage<boolean>(
+      'screenReaderEnabled',
+      undefined,
+      'sync'
+    );
     if (screenReaderEnabled) {
       initScreenReader();
     }
 
-    const colourBlindMode = await getFromStorage<ColourBlindMode>('colourBlindMode');
+    const colourBlindMode = await getFromStorage<ColourBlindMode>(
+      'colourBlindMode',
+      undefined,
+      'sync'
+    );
     if (colourBlindMode && colourBlindMode !== 'none') {
       applyColourBlindFilter(colourBlindMode);
     }
 
-    const keyboardOnlyEnabled = await getFromStorage<boolean>('keyboardOnlyEnabled');
+    const keyboardOnlyEnabled = await getFromStorage<boolean>(
+      'keyboardOnlyEnabled',
+      undefined,
+      'sync'
+    );
     if (keyboardOnlyEnabled) {
       enableKeyboardOnly();
     }
 
-    const focusIndicatorsEnabled = await getFromStorage<boolean>('focusIndicatorsEnabled');
+    const focusIndicatorsEnabled = await getFromStorage<boolean>(
+      'focusIndicatorsEnabled',
+      undefined,
+      'sync'
+    );
     if (focusIndicatorsEnabled) {
       enableFocusIndicators();
     }

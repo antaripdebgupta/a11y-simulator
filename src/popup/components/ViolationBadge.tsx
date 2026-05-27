@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 
-interface ViolationBadgeProps {
+export interface ViolationBadgeProps {
   count: number;
+  previousCount?: number | null;
+  deltaDirection?: 'up' | 'down' | 'same' | null;
+  textColor?: string;
 }
 
 type Severity = 'green' | 'amber' | 'red';
@@ -18,7 +21,12 @@ const SEVERITY_COLORS: Record<Severity, string> = {
   red: '#b91c1c',
 };
 
-export const ViolationBadge: React.FC<ViolationBadgeProps> = ({ count }) => {
+export const ViolationBadge: React.FC<ViolationBadgeProps> = ({
+  count,
+  previousCount,
+  deltaDirection,
+  textColor,
+}) => {
   const [isPulsing, setIsPulsing] = useState(false);
   const prevCountRef = useRef<number | null>(null);
 
@@ -31,6 +39,7 @@ export const ViolationBadge: React.FC<ViolationBadgeProps> = ({ count }) => {
 
   const severity = getSeverity(count);
   const color = SEVERITY_COLORS[severity];
+  const delta = typeof previousCount === 'number' ? count - previousCount : 0;
 
   return (
     <div
@@ -41,11 +50,17 @@ export const ViolationBadge: React.FC<ViolationBadgeProps> = ({ count }) => {
     >
       <span
         className={`violation-count${isPulsing ? ' violation-count--pulse' : ''}`}
-        style={{ color }}
+        style={{ color: textColor || color }}
         onAnimationEnd={() => setIsPulsing(false)}
       >
         {count}
       </span>
+      {deltaDirection === 'up' && typeof previousCount === 'number' && (
+        <span className="delta-chip delta-up">↑{delta} since last scan</span>
+      )}
+      {deltaDirection === 'down' && typeof previousCount === 'number' && (
+        <span className="delta-chip delta-down">↓{Math.abs(delta)} since last scan</span>
+      )}
       <span className="violation-label">WCAG violations on this page</span>
     </div>
   );

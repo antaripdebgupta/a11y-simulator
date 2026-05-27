@@ -536,9 +536,7 @@ body {
   color: #dc2626;
 }
 
-/* ---------------------------------------------------------------------------
-   ARIA tree toolbar (show-all toggle)
---------------------------------------------------------------------------- */
+/* ARIA tree toolbar (show-all toggle) */
 .aria-tree-toolbar {
   flex-shrink: 0;
   display: flex;
@@ -579,9 +577,7 @@ body {
   color: #1d4ed8;
 }
 
-/* ---------------------------------------------------------------------------
-   WCAG version badge (violation group headers)
---------------------------------------------------------------------------- */
+/* WCAG version badge (violation group headers)*/
 .wcag-version-badge {
   display: inline-flex;
   align-items: center;
@@ -592,4 +588,176 @@ body {
   white-space: nowrap;
   cursor: default;
   /* bg and color are provided via inline style */
+}
+
+/* ErrorBoundary Styles */
+.error-boundary-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100vh;
+  width: 100%;
+  padding: 24px;
+  background-color: #f9fafb;
+  box-sizing: border-box;
+}
+
+.error-boundary-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 320px;
+  padding: 24px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  box-shadow:
+    0 4px 6px -1px rgba(0, 0, 0, 0.1),
+    0 2px 4px -1px rgba(0, 0, 0, 0.06);
+}
+
+.error-boundary-icon {
+  margin-bottom: 16px;
+}
+
+.error-boundary-heading {
+  font-size: 18px;
+  font-weight: 700;
+  color: #111827;
+  margin-bottom: 8px;
+}
+
+.error-boundary-subtext {
+  font-size: 13px;
+  color: #4b5563;
+  margin-bottom: 24px;
+  word-break: break-word;
+  line-height: 1.5;
+}
+
+.error-boundary-buttons {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 8px;
+}
+
+.error-boundary-btn {
+  padding: 8px 16px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  width: 100%;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+
+.error-boundary-btn--primary {
+  background-color: #dc2626;
+  color: #ffffff;
+  border: 1px solid transparent;
+}
+
+.error-boundary-btn--primary:hover {
+  background-color: #b91c1c;
+}
+
+.error-boundary-btn--secondary {
+  background-color: #ffffff;
+  color: #374151;
+  border: 1px solid #d1d5db;
+}
+
+.error-boundary-btn--secondary:hover {
+  background-color: #f3f4f6;
+  border-color: #9ca3af;
+}
+
+/* Copy Selector Button Styles */
+.copy-selector-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 2px 4px;
+  color: #6b7280;
+  border-radius: 4px;
+  opacity: 0.6;
+  transition: opacity 0.15s;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.copy-selector-btn:hover {
+  opacity: 1;
+  background: #e5e7eb;
+}
+
+.copy-selector-btn:focus-visible {
+  outline: 2px solid #1a73e8;
+}
+
+/* Violation Ignored Styles */
+.violation-card__ignore-btn {
+  margin-left: auto;
+  padding: 3px 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 5px;
+  background: #fff;
+  color: #374151;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+.violation-card__ignore-btn:hover {
+  background: #f3f4f6;
+  border-color: #d1d5db;
+}
+
+/* Make sure highlight button follows ignore button in footer layout */
+.violation-card__footer .violation-card__highlight-btn {
+  margin-left: 0;
+}
+
+.ignored-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background-color: #f3f4f6;
+  border: 1px solid #e5e7eb;
+  padding: 8px 12px;
+  margin: 8px 12px 0 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #4b5563;
+}
+
+.ignored-banner__toggle {
+  background: none;
+  border: none;
+  color: #4f46e5;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.ignored-banner__toggle:hover {
+  background-color: #e5e7eb;
+}
+
+.ignored-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 8px 12px 0 12px;
+  padding: 8px;
+  background-color: #f9fafb;
+  border: 1px dashed #e6b800;
+  border-radius: 8px;
 }

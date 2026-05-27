@@ -14,6 +14,8 @@ const BADGE_COLORS = {
   idle: '#6b7280',
 } as const;
 
+let badgeResetTimeout: ReturnType<typeof setTimeout> | undefined = undefined;
+
 const normalizeCount = (value: unknown): number => {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     return 0;
@@ -47,7 +49,7 @@ export const getBadgeState = (count: number): { text: string; color: string } =>
 const updateBadge = async (tabId: number | undefined, count: number): Promise<void> => {
   const normalizedCount = normalizeCount(count);
 
-  const showBadgeRes = await chrome.storage.local.get('showBadgeCount');
+  const showBadgeRes = await chrome.storage.sync.get('showBadgeCount');
   const showBadge = showBadgeRes.showBadgeCount !== false;
 
   const text = !showBadge || normalizedCount === 0 ? '' : toBadgeText(normalizedCount);
@@ -68,7 +70,7 @@ const updateBadge = async (tabId: number | undefined, count: number): Promise<vo
 };
 
 const resetBadge = async (tabId: number): Promise<void> => {
-  const showBadgeRes = await chrome.storage.local.get('showBadgeCount');
+  const showBadgeRes = await chrome.storage.sync.get('showBadgeCount');
   const showBadge = showBadgeRes.showBadgeCount !== false;
 
   const text = showBadge ? '...' : '';
@@ -83,7 +85,70 @@ const handleViolationMessage = async (
   const count = normalizeCount(message.payload?.count);
   const tabId = sender.tab?.id;
   console.debug(`[Service Worker] Received VIOLATION_COUNT from tab ${tabId}: ${count} violations`);
-  await updateBadge(tabId, count);
+
+  let previousCount: number | null = null;
+  if (typeof tabId === 'number' && tabId > 0) {
+    const key = `violationCount_${tabId}`;
+    const result = await chrome.storage.local.get(key);
+    if (typeof result[key] === 'number') {
+      previousCount = result[key];
+    }
+  }
+
+  const newCount = count;
+  let delta: number | null = null;
+  let direction: 'up' | 'down' | 'same' | null = null;
+
+  if (previousCount !== null) {
+    delta = newCount - previousCount;
+    if (delta > 0) {
+      direction = 'up';
+    } else if (delta < 0) {
+      direction = 'down';
+    } else {
+      direction = 'same';
+    }
+  }
+
+  // Store previousViolationCount and lastDeltaDirection
+  const updates: Record<string, any> = {};
+  if (previousCount !== null) {
+    updates.previousViolationCount = previousCount;
+  }
+  updates.lastDeltaDirection = direction;
+  await chrome.storage.local.set(updates);
+
+  // Update badge text based on delta
+  const showBadgeRes = await chrome.storage.sync.get('showBadgeCount');
+  const showBadge = showBadgeRes.showBadgeCount !== false;
+  const badgeScope = typeof tabId === 'number' && tabId > 0 ? { tabId } : {};
+
+  if (showBadge) {
+    if (delta !== null) {
+      if (delta > 0) {
+        await chrome.action.setBadgeBackgroundColor({ color: '#dc2626', ...badgeScope });
+        await chrome.action.setBadgeText({ text: `↑${delta}`, ...badgeScope });
+      } else if (delta < 0) {
+        await chrome.action.setBadgeBackgroundColor({ color: '#16a34a', ...badgeScope });
+        await chrome.action.setBadgeText({ text: `↓${Math.abs(delta)}`, ...badgeScope });
+      } else {
+        await updateBadge(tabId, newCount);
+      }
+    } else {
+      await updateBadge(tabId, newCount);
+    }
+
+    if (delta !== null && delta !== 0) {
+      if (badgeResetTimeout) {
+        clearTimeout(badgeResetTimeout);
+      }
+      badgeResetTimeout = setTimeout(() => {
+        void updateBadge(tabId, newCount);
+      }, 8000);
+    }
+  } else {
+    await chrome.action.setBadgeText({ text: '', ...badgeScope });
+  }
 
   if (typeof tabId === 'number' && tabId > 0) {
     await chrome.storage.local.set({ [`violationCount_${tabId}`]: count });
@@ -256,7 +321,7 @@ const setupListeners = (): void => {
   });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName === 'local' && changes.showBadgeCount) {
+    if (areaName === 'sync' && changes.showBadgeCount) {
       chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
         const activeTab = tabs[0];
         if (activeTab?.id) {
@@ -266,6 +331,18 @@ const setupListeners = (): void => {
           });
         }
       });
+    }
+  });
+  chrome.commands.onCommand.addListener(async (command) => {
+    if (command === 'toggle-sidepanel') {
+      try {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (tab?.id) {
+          await chrome.sidePanel.open({ tabId: tab.id });
+        }
+      } catch (error) {
+        console.error('[Service Worker] Failed to open side panel via command:', error);
+      }
     }
   });
 };

@@ -23,6 +23,7 @@ import { ViolationCard } from './components/ViolationCard';
 import { AriaTreeNodeItem } from './components/AriaTreeNode';
 import { FilterBar } from './components/FilterBar';
 import { getWcagVersion, getCriterionForRule } from '../shared/wcag-criteria';
+import ErrorBoundary from './components/ErrorBoundary';
 
 type ActiveTab = 'violations' | 'aria-tree';
 type ImpactFilter = 'All' | 'Critical' | 'Serious' | 'Moderate' | 'Minor' | 'Best Practice';
@@ -177,6 +178,19 @@ const InfoIcon: React.FC = () => (
   </svg>
 );
 
+const resolveSelector = (raw: unknown): string | undefined => {
+  if (typeof raw === 'string') return raw;
+  if (Array.isArray(raw) && typeof raw[0] === 'string') return raw[0] as string;
+  return undefined;
+};
+
+const isViolationIgnored = (violation: Result, ignoredMap: Record<string, string[]>): boolean => {
+  const firstSelector = violation.nodes[0] ? resolveSelector(violation.nodes[0].target) : undefined;
+  if (!firstSelector) return false;
+  const ruleId = violation.id;
+  return ignoredMap[firstSelector]?.includes(ruleId) ?? false;
+};
+
 export const SidePanel: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('violations');
   const [violations, setViolations] = useState<Result[]>([]);
@@ -189,6 +203,31 @@ export const SidePanel: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [liveCount, setLiveCount] = useState<number | null>(null);
   const [showAll, setShowAll] = useState(false);
+
+  const [ignoredMap, setIgnoredMap] = useState<Record<string, string[]>>({});
+  const [showIgnored, setShowIgnored] = useState(false);
+
+  const loadIgnored = useCallback(async () => {
+    try {
+      const stored = await chrome.storage.local.get('ignoredViolations');
+      setIgnoredMap((stored.ignoredViolations as Record<string, string[]>) || {});
+    } catch (err) {
+      console.error('[SidePanel] Failed to load ignored violations:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadIgnored();
+
+    const handleIgnoredUpdated = () => {
+      void loadIgnored();
+    };
+
+    window.addEventListener('a11y:ignored-updated', handleIgnoredUpdated);
+    return () => {
+      window.removeEventListener('a11y:ignored-updated', handleIgnoredUpdated);
+    };
+  }, [loadIgnored]);
 
   useEffect(() => {
     chrome.tabs
@@ -277,9 +316,22 @@ export const SidePanel: React.FC = () => {
     // Intentionally re-run when the tab is switched; violations list is stable.
   }, [activeTab]);
 
+  const [visibleViolations, ignoredViolationsList] = useMemo((): [Result[], Result[]] => {
+    const visible: Result[] = [];
+    const ignored: Result[] = [];
+    for (const v of violations) {
+      if (isViolationIgnored(v, ignoredMap)) {
+        ignored.push(v);
+      } else {
+        visible.push(v);
+      }
+    }
+    return [visible, ignored];
+  }, [violations, ignoredMap]);
+
   const filteredViolations = useMemo((): Result[] => {
     const lc = searchQuery.toLowerCase();
-    return violations.filter((v) => {
+    return visibleViolations.filter((v) => {
       const isPromoted = WCAG_TAGGED_BEST_PRACTICE.has(v.id);
       const isBestPractice = v.tags.includes('best-practice') && !isPromoted;
 
@@ -302,7 +354,7 @@ export const SidePanel: React.FC = () => {
         !lc || v.id.toLowerCase().includes(lc) || v.help.toLowerCase().includes(lc);
       return matchImpact && matchSearch;
     });
-  }, [violations, impactFilter, searchQuery]);
+  }, [visibleViolations, impactFilter, searchQuery]);
 
   /** Violations grouped by WCAG criterion tag, each group sorted by impact. */
   const groupedViolations = useMemo((): Map<string, Result[]> => {
@@ -324,19 +376,19 @@ export const SidePanel: React.FC = () => {
   }, [filteredViolations]);
 
   const wcagTotalCount = useMemo(() => {
-    return violations.filter(
+    return visibleViolations.filter(
       (v) => !v.tags.includes('best-practice') || WCAG_TAGGED_BEST_PRACTICE.has(v.id)
     ).length;
-  }, [violations]);
+  }, [visibleViolations]);
 
   const totalCount = useMemo(() => {
     if (impactFilter === 'Best Practice') {
-      return violations.filter(
+      return visibleViolations.filter(
         (v) => v.tags.includes('best-practice') && !WCAG_TAGGED_BEST_PRACTICE.has(v.id)
       ).length;
     }
     return wcagTotalCount;
-  }, [violations, impactFilter, wcagTotalCount]);
+  }, [visibleViolations, impactFilter, wcagTotalCount]);
 
   // liveCount reflects DOM mutations; fall back to scan result count.
   const displayCount = liveCount ?? wcagTotalCount;
@@ -349,196 +401,227 @@ export const SidePanel: React.FC = () => {
   );
 
   return (
-    <div className="sidepanel">
-      <header className="sidepanel__header">
-        <div className="sidepanel__header-row">
-          {pageUrl && (
-            <p className="sidepanel__url" title={pageUrl} aria-label={`Current page: ${pageUrl}`}>
-              {truncateUrl(pageUrl)}
-            </p>
+    <ErrorBoundary>
+      <div className="sidepanel">
+        <header className="sidepanel__header">
+          <div className="sidepanel__header-row">
+            {pageUrl && (
+              <p className="sidepanel__url" title={pageUrl} aria-label={`Current page: ${pageUrl}`}>
+                {truncateUrl(pageUrl)}
+              </p>
+            )}
+
+            <div className="sidepanel__controls">
+              <span
+                className="sidepanel__badge"
+                style={{ backgroundColor: countBadgeColor }}
+                aria-label={`${displayCount} violations detected`}
+              >
+                {displayCount}
+              </span>
+              <button
+                className="sidepanel__rescan-btn"
+                onClick={() => void runScan()}
+                disabled={isScanning}
+                type="button"
+                aria-label="Re-scan page for accessibility violations"
+              >
+                {isScanning ? 'Scanning…' : 'Re-scan'}
+              </button>
+            </div>
+          </div>
+          <p
+            style={{
+              fontSize: '11px',
+              color: '#6b7280',
+              marginTop: '6px',
+              border: 'none',
+              padding: 0,
+            }}
+            className="sidepanel__subtitle"
+          >
+            Automated checks detect ~30–40% of WCAG issues. Use with manual testing.
+          </p>
+        </header>
+
+        <nav className="sidepanel__tabbar" role="tablist" aria-label="Side panel sections">
+          <button
+            className={`sidepanel__tab${activeTab === 'violations' ? ' sidepanel__tab--active' : ''}`}
+            role="tab"
+            aria-selected={activeTab === 'violations'}
+            aria-controls="panel-violations"
+            id="tab-violations"
+            onClick={() => setActiveTab('violations')}
+            type="button"
+          >
+            Violations Report
+          </button>
+          <button
+            className={`sidepanel__tab${activeTab === 'aria-tree' ? ' sidepanel__tab--active' : ''}`}
+            role="tab"
+            aria-selected={activeTab === 'aria-tree'}
+            aria-controls="panel-aria-tree"
+            id="tab-aria-tree"
+            onClick={() => setActiveTab('aria-tree')}
+            type="button"
+          >
+            ARIA Tree
+          </button>
+        </nav>
+
+        <section
+          id="panel-violations"
+          role="tabpanel"
+          aria-labelledby="tab-violations"
+          hidden={activeTab !== 'violations'}
+          className="sidepanel__panel"
+        >
+          {/* Sticky filter bar */}
+          <FilterBar
+            impact={impactFilter}
+            search={searchQuery}
+            total={totalCount}
+            filtered={filteredViolations.length}
+            onImpactChange={(v) => setImpactFilter(v as ImpactFilter)}
+            onSearchChange={setSearchQuery}
+          />
+
+          {/* Ignored toggle banner */}
+          {ignoredViolationsList.length > 0 && (
+            <div className="ignored-banner">
+              <span className="ignored-banner__text">
+                {ignoredViolationsList.length}{' '}
+                {ignoredViolationsList.length === 1 ? 'violation' : 'violations'} hidden (ignored)
+              </span>
+              <button
+                className="ignored-banner__toggle"
+                onClick={() => setShowIgnored(!showIgnored)}
+                type="button"
+                aria-label={showIgnored ? 'Hide ignored violations' : 'Show ignored violations'}
+              >
+                {showIgnored ? 'Hide' : 'Show'}
+              </button>
+            </div>
           )}
 
-          <div className="sidepanel__controls">
-            <span
-              className="sidepanel__badge"
-              style={{ backgroundColor: countBadgeColor }}
-              aria-label={`${displayCount} violations detected`}
-            >
-              {displayCount}
-            </span>
+          {/* Ignored list */}
+          {showIgnored && ignoredViolationsList.length > 0 && (
+            <div className="ignored-list">
+              {ignoredViolationsList.map((v) => (
+                <ViolationCard key={v.id} violation={v} />
+              ))}
+            </div>
+          )}
+
+          {/* Scrollable violations list */}
+          <div className="violations-list">
+            {/* Scanning state */}
+            {isScanning && (
+              <p className="status-msg" role="status" aria-live="polite">
+                Scanning page for accessibility issues…
+              </p>
+            )}
+
+            {/* Zero violations — green pass state */}
+            {!isScanning && violations.length === 0 && (
+              <div className="empty-state" role="status">
+                <EmptyStateIcon />
+                <p className="empty-state__title">No violations found</p>
+                <p className="empty-state__subtitle">
+                  This page passes WCAG 2.2 AA automated checks
+                </p>
+                <p className="empty-state__note">
+                  Automated checks catch ~30% of issues. Manual testing is still required.
+                </p>
+              </div>
+            )}
+
+            {/* Active filters returned nothing but violations exist */}
+            {!isScanning && violations.length > 0 && filteredViolations.length === 0 && (
+              <div className="empty-state" role="status">
+                <InfoIcon />
+                <p className="empty-state__title" style={{ color: '#4b5563' }}>
+                  No violations match the current filter
+                </p>
+                <p className="empty-state__subtitle">
+                  Try adjusting your search query or impact filters to see other violations.
+                </p>
+              </div>
+            )}
+
+            {/* Grouped violation cards */}
+            {!isScanning &&
+              [...groupedViolations.entries()].map(([tag, group]) => (
+                <section
+                  key={tag}
+                  className="violation-group"
+                  aria-label={`${formatWcagCriterion(tag)} violations`}
+                >
+                  <h2 className="violation-group__header">
+                    <span className="violation-group__criterion">{formatWcagCriterion(tag)}</span>
+                    <WcagVersionBadge wcagTag={tag} />
+                    <span
+                      className="violation-group__count"
+                      aria-label={`${group.length} violations in this group`}
+                    >
+                      {group.length}
+                    </span>
+                  </h2>
+
+                  {group.map((v) => (
+                    <ViolationCard key={v.id} violation={v} />
+                  ))}
+                </section>
+              ))}
+          </div>
+        </section>
+
+        <section
+          id="panel-aria-tree"
+          role="tabpanel"
+          aria-labelledby="tab-aria-tree"
+          hidden={activeTab !== 'aria-tree'}
+          className="sidepanel__panel sidepanel__panel--tree"
+        >
+          <div className="aria-tree-toolbar">
             <button
-              className="sidepanel__rescan-btn"
-              onClick={() => void runScan()}
-              disabled={isScanning}
+              className="aria-tree__show-all-btn"
+              onClick={() => void handleToggleShowAll()}
               type="button"
-              aria-label="Re-scan page for accessibility violations"
+              aria-pressed={showAll}
             >
-              {isScanning ? 'Scanning…' : 'Re-scan'}
+              {showAll ? 'Semantic only' : 'Show all elements'}
             </button>
           </div>
-        </div>
-        <p
-          style={{
-            fontSize: '11px',
-            color: '#6b7280',
-            marginTop: '6px',
-            border: 'none',
-            padding: 0,
-          }}
-          className="sidepanel__subtitle"
-        >
-          Automated checks detect ~30–40% of WCAG issues. Use with manual testing.
-        </p>
-      </header>
 
-      <nav className="sidepanel__tabbar" role="tablist" aria-label="Side panel sections">
-        <button
-          className={`sidepanel__tab${activeTab === 'violations' ? ' sidepanel__tab--active' : ''}`}
-          role="tab"
-          aria-selected={activeTab === 'violations'}
-          aria-controls="panel-violations"
-          id="tab-violations"
-          onClick={() => setActiveTab('violations')}
-          type="button"
-        >
-          Violations Report
-        </button>
-        <button
-          className={`sidepanel__tab${activeTab === 'aria-tree' ? ' sidepanel__tab--active' : ''}`}
-          role="tab"
-          aria-selected={activeTab === 'aria-tree'}
-          aria-controls="panel-aria-tree"
-          id="tab-aria-tree"
-          onClick={() => setActiveTab('aria-tree')}
-          type="button"
-        >
-          ARIA Tree
-        </button>
-      </nav>
-
-      <section
-        id="panel-violations"
-        role="tabpanel"
-        aria-labelledby="tab-violations"
-        hidden={activeTab !== 'violations'}
-        className="sidepanel__panel"
-      >
-        {/* Sticky filter bar */}
-        <FilterBar
-          impact={impactFilter}
-          search={searchQuery}
-          total={totalCount}
-          filtered={filteredViolations.length}
-          onImpactChange={(v) => setImpactFilter(v as ImpactFilter)}
-          onSearchChange={setSearchQuery}
-        />
-
-        {/* Scrollable violations list */}
-        <div className="violations-list">
-          {/* Scanning state */}
-          {isScanning && (
+          {isLoadingTree && (
             <p className="status-msg" role="status" aria-live="polite">
-              Scanning page for accessibility issues…
+              Building accessibility tree…
             </p>
           )}
 
-          {/* Zero violations — green pass state */}
-          {!isScanning && violations.length === 0 && (
-            <div className="empty-state" role="status">
-              <EmptyStateIcon />
-              <p className="empty-state__title">No violations found</p>
-              <p className="empty-state__subtitle">This page passes WCAG 2.2 AA automated checks</p>
-              <p className="empty-state__note">
-                Automated checks catch ~30% of issues. Manual testing is still required.
-              </p>
-            </div>
+          {!isLoadingTree && treeHasLoaded && displayTree.length === 0 && (
+            <p className="status-msg">No accessible elements found on this page.</p>
           )}
 
-          {/* Active filters returned nothing but violations exist */}
-          {!isScanning && violations.length > 0 && filteredViolations.length === 0 && (
-            <div className="empty-state" role="status">
-              <InfoIcon />
-              <p className="empty-state__title" style={{ color: '#4b5563' }}>
-                No violations match the current filter
-              </p>
-              <p className="empty-state__subtitle">
-                Try adjusting your search query or impact filters to see other violations.
-              </p>
+          {!isLoadingTree && displayTree.length > 0 && (
+            <div
+              className="aria-tree-container"
+              role="tree"
+              aria-label="Accessibility tree of page elements"
+            >
+              {displayTree.map((node, i) => (
+                <AriaTreeNodeItem
+                  key={`root-${node.tagName}-${i}`}
+                  node={node}
+                  depth={0}
+                  showAll={showAll}
+                />
+              ))}
             </div>
           )}
-
-          {/* Grouped violation cards */}
-          {!isScanning &&
-            [...groupedViolations.entries()].map(([tag, group]) => (
-              <section
-                key={tag}
-                className="violation-group"
-                aria-label={`${formatWcagCriterion(tag)} violations`}
-              >
-                <h2 className="violation-group__header">
-                  <span className="violation-group__criterion">{formatWcagCriterion(tag)}</span>
-                  <WcagVersionBadge wcagTag={tag} />
-                  <span
-                    className="violation-group__count"
-                    aria-label={`${group.length} violations in this group`}
-                  >
-                    {group.length}
-                  </span>
-                </h2>
-
-                {group.map((v) => (
-                  <ViolationCard key={v.id} violation={v} />
-                ))}
-              </section>
-            ))}
-        </div>
-      </section>
-
-      <section
-        id="panel-aria-tree"
-        role="tabpanel"
-        aria-labelledby="tab-aria-tree"
-        hidden={activeTab !== 'aria-tree'}
-        className="sidepanel__panel sidepanel__panel--tree"
-      >
-        <div className="aria-tree-toolbar">
-          <button
-            className="aria-tree__show-all-btn"
-            onClick={() => void handleToggleShowAll()}
-            type="button"
-            aria-pressed={showAll}
-          >
-            {showAll ? 'Semantic only' : 'Show all elements'}
-          </button>
-        </div>
-
-        {isLoadingTree && (
-          <p className="status-msg" role="status" aria-live="polite">
-            Building accessibility tree…
-          </p>
-        )}
-
-        {!isLoadingTree && treeHasLoaded && displayTree.length === 0 && (
-          <p className="status-msg">No accessible elements found on this page.</p>
-        )}
-
-        {!isLoadingTree && displayTree.length > 0 && (
-          <div
-            className="aria-tree-container"
-            role="tree"
-            aria-label="Accessibility tree of page elements"
-          >
-            {displayTree.map((node, i) => (
-              <AriaTreeNodeItem
-                key={`root-${node.tagName}-${i}`}
-                node={node}
-                depth={0}
-                showAll={showAll}
-              />
-            ))}
-          </div>
-        )}
-      </section>
-    </div>
+        </section>
+      </div>
+    </ErrorBoundary>
   );
 };

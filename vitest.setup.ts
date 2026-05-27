@@ -26,9 +26,27 @@ const chromeMock = {
       get: vi.fn().mockResolvedValue({}),
       set: vi.fn().mockResolvedValue(undefined),
     },
+    sync: {
+      get: vi.fn().mockResolvedValue({}),
+      set: vi.fn().mockResolvedValue(undefined),
+    },
+    onChanged: {
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+    },
   },
   scripting: {
     executeScript: vi.fn().mockResolvedValue([]),
+  },
+  commands: {
+    onCommand: {
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+    },
+  },
+  sidePanel: {
+    open: vi.fn().mockResolvedValue(undefined),
+    setOptions: vi.fn().mockResolvedValue(undefined),
   },
 };
 

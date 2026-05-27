@@ -229,16 +229,33 @@ const FEATURES: FeatureConfig[] = [
     messageType: MessageType.TOGGLE_FOCUS_INDICATORS,
     Icon: FocusIcon,
     name: 'Focus Indicators',
-    description: 'Highlight missing or weak focus styles (WCAG 2.4.7)',
+    description: 'Highlight missing focus styles',
   },
 ];
+
+interface SeverityCounts {
+  critical: number;
+  serious: number;
+  moderate: number;
+  minor: number;
+}
+
+const DEFAULT_SEVERITY_COUNTS: SeverityCounts = {
+  critical: 0,
+  serious: 0,
+  moderate: 0,
+  minor: 0,
+};
 
 export const Popup: React.FC = () => {
   const [view, setView] = useState<'main' | 'settings'>('main');
   const [featureState, setFeatureState] = useState<FeatureState>(DEFAULT_FEATURE_STATE);
   const [violationCount, setViolationCount] = useState(0);
+  const [previousViolationCount, setPreviousViolationCount] = useState<number | null>(null);
+  const [lastDeltaDirection, setLastDeltaDirection] = useState<'up' | 'down' | 'same' | null>(null);
   const [connected, setConnected] = useState(false);
   const [contentScriptMissing, setContentScriptMissing] = useState(false);
+  const [severityCounts, setSeverityCounts] = useState<SeverityCounts>(DEFAULT_SEVERITY_COUNTS);
 
   // Settings Panel states
   const [showBadgeCount, setShowBadgeCount] = useState(true);
@@ -253,7 +270,7 @@ export const Popup: React.FC = () => {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       const activeTabId = typeof tab?.id === 'number' && tab.id > 0 ? tab.id : null;
 
-      const storageKeys: string[] = [
+      const syncKeys = [
         SK.AXE,
         SK.TAB_ORDER,
         SK.SCREEN_READER,
@@ -262,13 +279,35 @@ export const Popup: React.FC = () => {
         SK.COLOUR_BLIND,
         'showBadgeCount',
         'autoScan',
+      ];
+      const localKeys = [
         'persistLastScan',
+        'previousViolationCount',
+        'lastDeltaDirection',
+        'a11y_severity_counts',
       ];
       if (activeTabId !== null) {
-        storageKeys.push(`violationCount_${activeTabId}`);
+        localKeys.push(`violationCount_${activeTabId}`);
       }
 
-      const stored = await chrome.storage.local.get(storageKeys);
+      const [storedSync, storedLocal] = await Promise.all([
+        chrome.storage.sync.get(syncKeys),
+        chrome.storage.local.get(localKeys),
+      ]);
+
+      const stored = { ...storedSync, ...storedLocal };
+      setPreviousViolationCount(
+        stored.previousViolationCount !== undefined && stored.previousViolationCount !== null
+          ? Number(stored.previousViolationCount)
+          : null
+      );
+      setLastDeltaDirection((stored.lastDeltaDirection as any) ?? null);
+
+      if (stored.a11y_severity_counts) {
+        setSeverityCounts(stored.a11y_severity_counts as SeverityCounts);
+      } else {
+        setSeverityCounts(DEFAULT_SEVERITY_COUNTS);
+      }
 
       setFeatureState({
         axeEnabled: stored[SK.AXE] === true,
@@ -310,7 +349,36 @@ export const Popup: React.FC = () => {
     };
 
     chrome.runtime.onMessage.addListener(handleMessage);
-    return () => chrome.runtime.onMessage.removeListener(handleMessage);
+
+    const handleStorageChange = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string
+    ) => {
+      if (areaName === 'local') {
+        if (changes.previousViolationCount) {
+          setPreviousViolationCount(
+            changes.previousViolationCount.newValue !== undefined &&
+              changes.previousViolationCount.newValue !== null
+              ? Number(changes.previousViolationCount.newValue)
+              : null
+          );
+        }
+        if (changes.lastDeltaDirection) {
+          setLastDeltaDirection((changes.lastDeltaDirection.newValue as any) ?? null);
+        }
+        if (changes.a11y_severity_counts) {
+          setSeverityCounts(
+            (changes.a11y_severity_counts.newValue as SeverityCounts) ?? DEFAULT_SEVERITY_COUNTS
+          );
+        }
+      }
+    };
+    chrome.storage.onChanged.addListener(handleStorageChange);
+
+    return () => {
+      chrome.runtime.onMessage.removeListener(handleMessage);
+      chrome.storage.onChanged.removeListener(handleStorageChange);
+    };
   }, []);
 
   useEffect(() => {
@@ -334,7 +402,7 @@ export const Popup: React.FC = () => {
     async (feature: FeatureConfig, currentValue: boolean): Promise<void> => {
       const newValue = !currentValue;
 
-      await chrome.storage.local.set({ [feature.storageKey]: newValue });
+      await chrome.storage.sync.set({ [feature.storageKey]: newValue });
 
       setFeatureState((prev) => {
         const next: FeatureState = { ...prev };
@@ -353,7 +421,7 @@ export const Popup: React.FC = () => {
   );
 
   const handleColourBlindChange = useCallback(async (mode: ColourBlindMode): Promise<void> => {
-    await chrome.storage.local.set({ [SK.COLOUR_BLIND]: mode });
+    await chrome.storage.sync.set({ [SK.COLOUR_BLIND]: mode });
     setFeatureState((prev) => ({ ...prev, colourBlindMode: mode }));
 
     const payload: SetColourBlindModePayload = { mode };
@@ -386,13 +454,13 @@ export const Popup: React.FC = () => {
 
   const handleToggleShowBadgeCount = useCallback(async () => {
     const nextValue = !showBadgeCount;
-    await chrome.storage.local.set({ showBadgeCount: nextValue });
+    await chrome.storage.sync.set({ showBadgeCount: nextValue });
     setShowBadgeCount(nextValue);
   }, [showBadgeCount]);
 
   const handleToggleAutoScan = useCallback(async () => {
     const nextValue = !autoScan;
-    await chrome.storage.local.set({ autoScan: nextValue });
+    await chrome.storage.sync.set({ autoScan: nextValue });
     setAutoScan(nextValue);
   }, [autoScan]);
 
@@ -403,11 +471,15 @@ export const Popup: React.FC = () => {
   }, [persistLastScan]);
 
   const handleResetSettings = useCallback(async () => {
-    await chrome.storage.local.set({
-      showBadgeCount: true,
-      autoScan: true,
-      persistLastScan: true,
-    });
+    await Promise.all([
+      chrome.storage.sync.set({
+        showBadgeCount: true,
+        autoScan: true,
+      }),
+      chrome.storage.local.set({
+        persistLastScan: true,
+      }),
+    ]);
     setShowBadgeCount(true);
     setAutoScan(true);
     setPersistLastScan(true);
@@ -428,12 +500,37 @@ export const Popup: React.FC = () => {
     await exportAsCompact();
   }, []);
 
-  const severityClass =
-    violationCount === 0
-      ? 'violation-bar--green'
-      : violationCount < 5
-        ? 'violation-bar--amber'
-        : 'violation-bar--red';
+  const getBannerStyle = () => {
+    if (violationCount === 0) {
+      return {
+        backgroundColor: '#f0fdf4',
+        color: '#166534',
+        borderBottom: '1px solid #bbf7d0',
+      };
+    }
+    if (severityCounts.critical > 0) {
+      return {
+        backgroundColor: '#fef2f2',
+        color: '#991b1b',
+        borderBottom: '1px solid #fca5a5',
+      };
+    }
+    if (severityCounts.serious > 0) {
+      return {
+        backgroundColor: '#fff7ed',
+        color: '#c2410c',
+        borderBottom: '1px solid #fed7aa',
+      };
+    }
+    // Moderate or minor violations
+    return {
+      backgroundColor: '#fffbeb',
+      color: '#b45309',
+      borderBottom: '1px solid #fde68a',
+    };
+  };
+
+  const bannerStyle = getBannerStyle();
 
   return (
     <div className="popup-root">
@@ -454,8 +551,13 @@ export const Popup: React.FC = () => {
 
       {view === 'main' ? (
         <>
-          <div className={`violation-bar ${severityClass}`}>
-            <ViolationBadge count={violationCount} />
+          <div className="violation-bar" style={bannerStyle}>
+            <ViolationBadge
+              count={violationCount}
+              previousCount={previousViolationCount}
+              deltaDirection={lastDeltaDirection}
+              textColor={bannerStyle.color}
+            />
           </div>
 
           <SeverityBreakdown />
@@ -469,7 +571,7 @@ export const Popup: React.FC = () => {
                     <feature.Icon />
                     <div className="feature-text">
                       <span className="feature-name">{feature.name}</span>
-                      <span className="feature-desc">{feature.description}</span>
+                      <span className="feature-desc toggle-description">{feature.description}</span>
                     </div>
                   </div>
                   <div className="feature-toggle">
