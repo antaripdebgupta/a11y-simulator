@@ -53,6 +53,9 @@ export default [
         HTMLSelectElement: 'readonly',
         CSS: 'readonly',
         navigator: 'readonly',
+        AbortController: 'readonly',
+        AbortSignal: 'readonly',
+        DOMException: 'readonly',
       },
     },
     plugins: {
