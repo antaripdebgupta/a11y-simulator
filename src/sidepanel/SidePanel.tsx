@@ -32,6 +32,35 @@ const WCAG_TAG_RE = /^wcag\d{3,4}$/;
 const IMPACT_ORDER: string[] = ['critical', 'serious', 'moderate', 'minor'];
 const WCAG_TAGGED_BEST_PRACTICE = new Set<string>(['heading-order']);
 
+const LANDMARK_ROLES = new Set([
+  'banner',
+  'complementary',
+  'contentinfo',
+  'form',
+  'main',
+  'navigation',
+  'region',
+  'search',
+]);
+
+const INTERACTIVE_ROLES = new Set([
+  'button',
+  'checkbox',
+  'combobox',
+  'link',
+  'listbox',
+  'menuitem',
+  'option',
+  'radio',
+  'searchbox',
+  'slider',
+  'spinbutton',
+  'switch',
+  'tab',
+  'textbox',
+  'treeitem',
+]);
+
 const extractWcagTag = (tags: string[], ruleId?: string): string => {
   let wcagTag = 'other';
   if (ruleId) {
@@ -123,23 +152,37 @@ const WcagVersionBadge: React.FC<WcagVersionBadgeProps> = ({ wcagTag }) => {
   );
 };
 
-// ARIA tree pruning
-const isGenericNoise = (node: AriaTreeNode): boolean =>
-  node.role === 'generic' &&
-  !node.name.trim() &&
-  !node.hasIssue &&
-  (node.tagName === 'DIV' || node.tagName === 'SPAN');
+// ARIA tree filtering
+const getFilteredTree = (
+  nodes: AriaTreeNode[],
+  mode: 'smart' | 'issues' | 'all'
+): AriaTreeNode[] => {
+  if (mode === 'all') {
+    return nodes;
+  }
 
-const pruneTree = (nodes: AriaTreeNode[]): AriaTreeNode[] =>
-  nodes.reduce<AriaTreeNode[]>((acc, node) => {
-    const prunedChildren = pruneTree(node.children);
-    // Remove structural noise nodes entirely
-    if (isGenericNoise(node)) return acc;
-    // Non-noise parent whose children were all pruned → also hide
-    if (node.children.length > 0 && prunedChildren.length === 0) return acc;
-    acc.push({ ...node, children: prunedChildren });
-    return acc;
-  }, []);
+  const result: AriaTreeNode[] = [];
+
+  for (const node of nodes) {
+    const filteredChildren = getFilteredTree(node.children, mode);
+
+    let isVisible = false;
+    if (mode === 'smart') {
+      isVisible = node.role !== 'generic' || node.hasIssue || filteredChildren.length > 0;
+    } else if (mode === 'issues') {
+      isVisible = node.hasIssue || filteredChildren.length > 0;
+    }
+
+    if (isVisible) {
+      result.push({
+        ...node,
+        children: filteredChildren,
+      });
+    }
+  }
+
+  return result;
+};
 
 const EmptyStateIcon: React.FC = () => (
   <svg
@@ -202,7 +245,10 @@ export const SidePanel: React.FC = () => {
   const [impactFilter, setImpactFilter] = useState<ImpactFilter>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [liveCount, setLiveCount] = useState<number | null>(null);
-  const [showAll, setShowAll] = useState(false);
+
+  // New tree filter and search states
+  const [treeFilterMode, setTreeFilterMode] = useState<'smart' | 'issues' | 'all'>('smart');
+  const [treeSearchQuery, setTreeSearchQuery] = useState('');
 
   const [ignoredMap, setIgnoredMap] = useState<Record<string, string[]>>({});
   const [showIgnored, setShowIgnored] = useState(false);
@@ -238,18 +284,22 @@ export const SidePanel: React.FC = () => {
       .catch(console.error);
 
     chrome.storage.local
-      .get('ariaTreeShowAll')
+      .get('ariaTreeFilterMode')
       .then((stored) => {
-        if (stored.ariaTreeShowAll === true) setShowAll(true);
+        if (stored.ariaTreeFilterMode) {
+          setTreeFilterMode(stored.ariaTreeFilterMode as 'smart' | 'issues' | 'all');
+        }
       })
       .catch(console.error);
   }, []);
 
-  const handleToggleShowAll = useCallback(async (): Promise<void> => {
-    const next = !showAll;
-    setShowAll(next);
-    await chrome.storage.local.set({ ariaTreeShowAll: next });
-  }, [showAll]);
+  const handleFilterModeChange = useCallback(
+    async (mode: 'smart' | 'issues' | 'all'): Promise<void> => {
+      setTreeFilterMode(mode);
+      await chrome.storage.local.set({ ariaTreeFilterMode: mode });
+    },
+    []
+  );
 
   // Axe scan
   const runScan = useCallback(async (): Promise<void> => {
@@ -289,7 +339,6 @@ export const SidePanel: React.FC = () => {
   }, []);
 
   // ARIA tree — lazy-loaded when the tree tab is first activated
-
   const loadAriaTree = useCallback(async (): Promise<void> => {
     setIsLoadingTree(true);
     try {
@@ -313,7 +362,6 @@ export const SidePanel: React.FC = () => {
     if (activeTab === 'aria-tree') {
       void loadAriaTree();
     }
-    // Intentionally re-run when the tab is switched; violations list is stable.
   }, [activeTab]);
 
   const [visibleViolations, ignoredViolationsList] = useMemo((): [Result[], Result[]] => {
@@ -365,7 +413,6 @@ export const SidePanel: React.FC = () => {
       bucket.push(v);
       map.set(tag, bucket);
     }
-    // Sort map keys: known wcag tags alphabetically, 'other' last.
     return new Map(
       [...map.entries()].sort(([a], [b]) => {
         if (a === 'other') return 1;
@@ -394,11 +441,47 @@ export const SidePanel: React.FC = () => {
   const displayCount = liveCount ?? wcagTotalCount;
   const countBadgeColor = badgeColor(displayCount);
 
-  /** ARIA tree with optional noise pruning applied. */
-  const displayTree = useMemo(
-    () => (showAll ? ariaTree : pruneTree(ariaTree)),
-    [ariaTree, showAll]
-  );
+  // Compute live stats by walking the full tree
+  const stats = useMemo(() => {
+    let landmarks = 0;
+    let interactive = 0;
+    let violations = 0;
+    let total = 0;
+
+    const walk = (node: AriaTreeNode) => {
+      total++;
+      if (node.hasIssue) {
+        violations++;
+      }
+      if (LANDMARK_ROLES.has(node.role)) {
+        landmarks++;
+      }
+      if (INTERACTIVE_ROLES.has(node.role)) {
+        interactive++;
+      }
+      node.children.forEach(walk);
+    };
+
+    ariaTree.forEach(walk);
+
+    return { landmarks, interactive, violations, total };
+  }, [ariaTree]);
+
+  // ARIA tree with filter mode applied.
+  const displayTree = useMemo(() => {
+    return getFilteredTree(ariaTree, treeFilterMode);
+  }, [ariaTree, treeFilterMode]);
+
+  const handleHighlight = useCallback(async (selector: string): Promise<void> => {
+    try {
+      await sendToActiveTab({
+        type: MessageType.HIGHLIGHT_ELEMENT,
+        payload: { selector },
+      });
+    } catch (err) {
+      console.error('[SidePanel] Highlight failed:', err);
+    }
+  }, []);
 
   return (
     <ErrorBoundary>
@@ -584,14 +667,52 @@ export const SidePanel: React.FC = () => {
           className="sidepanel__panel sidepanel__panel--tree"
         >
           <div className="aria-tree-toolbar">
-            <button
-              className="aria-tree__show-all-btn"
-              onClick={() => void handleToggleShowAll()}
-              type="button"
-              aria-pressed={showAll}
-            >
-              {showAll ? 'Semantic only' : 'Show all elements'}
-            </button>
+            <div className="aria-tree-stats" role="status">
+              <span className="aria-tree-stat-item">{stats.landmarks} landmarks</span>
+              <span className="aria-tree-stat-item">{stats.interactive} interactive</span>
+              <span
+                className={`aria-tree-stat-item ${stats.violations > 0 ? 'aria-tree-stat-item--has-violations' : ''}`}
+              >
+                {stats.violations} violations
+              </span>
+              <span className="aria-tree-stat-item">{stats.total} total</span>
+            </div>
+            <div className="aria-tree-filters" role="group" aria-label="Filter tree by content">
+              <button
+                type="button"
+                className={`aria-tree-filter-btn ${treeFilterMode === 'smart' ? 'aria-tree-filter-btn--active' : ''}`}
+                onClick={() => void handleFilterModeChange('smart')}
+                aria-pressed={treeFilterMode === 'smart'}
+              >
+                Smart
+              </button>
+              <button
+                type="button"
+                className={`aria-tree-filter-btn ${treeFilterMode === 'issues' ? 'aria-tree-filter-btn--active' : ''}`}
+                onClick={() => void handleFilterModeChange('issues')}
+                aria-pressed={treeFilterMode === 'issues'}
+              >
+                Issues only
+              </button>
+              <button
+                type="button"
+                className={`aria-tree-filter-btn ${treeFilterMode === 'all' ? 'aria-tree-filter-btn--active' : ''}`}
+                onClick={() => void handleFilterModeChange('all')}
+                aria-pressed={treeFilterMode === 'all'}
+              >
+                All elements
+              </button>
+            </div>
+            <div className="aria-tree-search-container">
+              <input
+                type="text"
+                placeholder="Search by role, tag, or name..."
+                className="aria-tree-search-input"
+                value={treeSearchQuery}
+                onChange={(e) => setTreeSearchQuery(e.target.value)}
+                aria-label="Search accessibility tree"
+              />
+            </div>
           </div>
 
           {isLoadingTree && (
@@ -615,7 +736,8 @@ export const SidePanel: React.FC = () => {
                   key={`root-${node.tagName}-${i}`}
                   node={node}
                   depth={0}
-                  showAll={showAll}
+                  searchQuery={treeSearchQuery}
+                  onHighlight={handleHighlight}
                 />
               ))}
             </div>

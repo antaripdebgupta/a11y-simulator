@@ -761,3 +761,209 @@ body {
   border: 1px dashed #e6b800;
   border-radius: 8px;
 }
+
+/*Aria Tree Enhancements: Custom Properties, Badge colors, Search, Inspect, Stats*/
+:root {
+  --color-text-primary: #1a1a1a;
+  --color-text-secondary: #6b7280;
+  --color-background-secondary: #f5f5f5;
+  --color-border: #e5e7eb;
+  --color-blue: #1d4ed8;
+  --color-blue-hover: #1e40af;
+
+  /* Role category color tokens */
+  --color-role-landmark: #4e8eff;
+  --color-role-interactive: #5abf7a;
+  --color-role-structural: #9b7fce;
+  --color-role-issue: #ff4f4f;
+  --color-role-generic: var(--color-text-secondary);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-text-primary: #f9fafb;
+    --color-text-secondary: #9ca3af;
+    --color-background-secondary: #242424;
+    --color-border: rgba(255, 255, 255, 0.09);
+    --color-blue: #3b82f6;
+    --color-blue-hover: #1d4ed8;
+  }
+}
+
+.aria-tree__role-pill--landmark {
+  background-color: var(--color-role-landmark) !important;
+  color: #fff !important;
+}
+
+.aria-tree__role-pill--interactive {
+  background-color: var(--color-role-interactive) !important;
+  color: #fff !important;
+}
+
+.aria-tree__role-pill--structural {
+  background-color: var(--color-role-structural) !important;
+  color: #fff !important;
+}
+
+.aria-tree__role-pill--generic {
+  background-color: var(--color-background-secondary) !important;
+  color: var(--color-role-generic) !important;
+  border: 1px solid var(--color-border) !important;
+}
+
+.aria-tree__row--has-issue {
+  border-left-color: var(--color-role-issue) !important;
+  background: var(--color-background-secondary) !important;
+}
+
+.aria-tree__row--has-issue:hover {
+  background: var(--color-border) !important;
+}
+
+.aria-tree__issue-icon {
+  color: var(--color-role-issue) !important;
+}
+
+/* Dimming non-matching search results */
+.aria-tree__row--dimmed {
+  opacity: 0.35;
+}
+
+/* Highlight matching search text */
+.aria-tree__highlight {
+  background-color: #fef08a; /* soft yellow highlight */
+  color: #000;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+/* Inspect button "◎" */
+.aria-tree__inspect-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  padding: 2px;
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0;
+  transition:
+    opacity 0.15s,
+    color 0.15s,
+    transform 0.1s;
+  margin-left: auto; /* push to the right */
+  margin-right: 4px;
+}
+
+.aria-tree__inspect-btn:hover {
+  color: var(--color-blue);
+  transform: scale(1.15);
+}
+
+.aria-tree__row:hover .aria-tree__inspect-btn {
+  opacity: 1;
+}
+
+.aria-tree__inspect-btn:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--color-blue);
+  outline-offset: -1px;
+}
+
+/* Stats Bar */
+.aria-tree-stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  background-color: var(--color-background-secondary);
+  border-bottom: 1px solid var(--color-border);
+  font-size: 11px;
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+
+.aria-tree-stat-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.aria-tree-stat-icon {
+  font-size: 12px;
+}
+
+.aria-tree-stat-item--has-violations {
+  color: var(--color-role-issue);
+  font-weight: bold;
+}
+
+/* Filters and Search Container */
+.aria-tree-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border);
+  background: #fff;
+}
+
+.aria-tree-filters {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+}
+
+.aria-tree-filter-btn {
+  flex: 1;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-align: center;
+}
+
+.aria-tree-filter-btn:hover {
+  background: var(--color-background-secondary);
+  color: var(--color-text-primary);
+}
+
+.aria-tree-filter-btn--active {
+  background: var(--color-blue) !important;
+  border-color: var(--color-blue) !important;
+  color: #fff !important;
+}
+
+.aria-tree-search-container {
+  width: 100%;
+}
+
+.aria-tree-search-input {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--color-text-primary);
+  background: var(--color-background-secondary);
+  outline: none;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.aria-tree-search-input:focus {
+  border-color: var(--color-blue);
+  background: #fff;
+}
