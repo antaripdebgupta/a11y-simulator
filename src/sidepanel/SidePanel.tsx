@@ -249,6 +249,40 @@ export const SidePanel: React.FC = () => {
   // New tree filter and search states
   const [treeFilterMode, setTreeFilterMode] = useState<'smart' | 'issues' | 'all'>('smart');
   const [treeSearchQuery, setTreeSearchQuery] = useState('');
+  const [readingOrderStats, setReadingOrderStats] = useState<{
+    total: number;
+    mismatches: number;
+    active: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const fetchStats = async () => {
+      try {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (!tab?.id || tab.id < 0) return;
+
+        const stats = await chrome.tabs.sendMessage(tab.id, {
+          type: MessageType.REQUEST_READING_ORDER_STATS,
+        });
+        if (active && stats) {
+          setReadingOrderStats(stats);
+        }
+      } catch {
+        if (active) {
+          setReadingOrderStats(null);
+        }
+      }
+    };
+
+    fetchStats();
+    const interval = window.setInterval(fetchStats, 1500);
+
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [activeTab]);
 
   const [ignoredMap, setIgnoredMap] = useState<Record<string, string[]>>({});
   const [showIgnored, setShowIgnored] = useState(false);
@@ -666,6 +700,53 @@ export const SidePanel: React.FC = () => {
           hidden={activeTab !== 'aria-tree'}
           className="sidepanel__panel sidepanel__panel--tree"
         >
+          {readingOrderStats && readingOrderStats.active && (
+            <div
+              className="reading-order-banner"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
+                padding: '10px 12px',
+                margin: '8px 12px',
+                borderRadius: '6px',
+                backgroundColor: readingOrderStats.mismatches > 0 ? '#fef2f2' : '#f0fdf4',
+                border: `1px solid ${readingOrderStats.mismatches > 0 ? '#fca5a5' : '#bbf7d0'}`,
+                fontSize: '12px',
+                color: readingOrderStats.mismatches > 0 ? '#991b1b' : '#166534',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600 }}>
+                <span>Reading Order Overlay Active</span>
+                <span>{readingOrderStats.total} elements tracked</span>
+              </div>
+              <div>
+                {readingOrderStats.mismatches > 0 ? (
+                  <div>
+                    <span style={{ fontWeight: 700 }}>
+                      {readingOrderStats.mismatches} elements may violate{' '}
+                      <a
+                        href="https://www.w3.org/WAI/WCAG21/Understanding/meaningful-sequence"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          color: '#b91c1c',
+                          textDecoration: 'underline',
+                          fontWeight: 700,
+                        }}
+                      >
+                        WCAG 1.3.2 (Meaningful Sequence)
+                      </a>
+                    </span>
+                  </div>
+                ) : (
+                  <span>
+                    No reading order mismatches detected. DOM order matches visual order sequence.
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
           <div className="aria-tree-toolbar">
             <div className="aria-tree-stats" role="status">
               <span className="aria-tree-stat-item">{stats.landmarks} landmarks</span>

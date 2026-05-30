@@ -11,14 +11,16 @@ export enum MessageType {
   SET_COLOUR_BLIND_MODE = 'SET_COLOUR_BLIND_MODE',
   TOGGLE_KEYBOARD_ONLY = 'TOGGLE_KEYBOARD_ONLY',
   TOGGLE_FOCUS_INDICATORS = 'TOGGLE_FOCUS_INDICATORS',
+  TOGGLE_READING_ORDER = 'TOGGLE_READING_ORDER',
   /** Scroll to and flash a red outline on an element by CSS selector */
   HIGHLIGHT_ELEMENT = 'HIGHLIGHT_ELEMENT',
   /** Request a serialised ARIA/accessibility tree of the active page */
   REQUEST_ARIA_TREE = 'REQUEST_ARIA_TREE',
+  REQUEST_READING_ORDER_STATS = 'REQUEST_READING_ORDER_STATS',
 }
 
 export interface Message<T = unknown> {
-  type: MessageType;
+  type: MessageType | string;
   payload?: T;
 }
 
@@ -47,6 +49,10 @@ export interface ToggleKeyboardOnlyPayload {
 }
 
 export interface ToggleFocusIndicatorsPayload {
+  enabled: boolean;
+}
+
+export interface ToggleReadingOrderPayload {
   enabled: boolean;
 }
 

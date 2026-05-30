@@ -4,6 +4,7 @@ import { initScreenReader, destroyScreenReader, isScreenReaderActive } from './s
 import { applyColourBlindFilter, type ColourBlindMode } from './colour-blind';
 import { enableKeyboardOnly, disableKeyboardOnly, isKeyboardOnlyActive } from './keyboard-mode';
 import { enableFocusIndicators, disableFocusIndicators } from './focus-indicators';
+import { ReadingOrderOverlay, isReadingOrderActive } from './reading-order';
 import { initHighlighter } from './highlighter';
 import { buildAriaTree } from './aria-tree';
 import {
@@ -17,11 +18,13 @@ import {
   type SetColourBlindModePayload,
   type ToggleKeyboardOnlyPayload,
   type ToggleFocusIndicatorsPayload,
+  type ToggleReadingOrderPayload,
 } from '../shared/messages';
 import { getFromStorage, setInStorage } from '../shared/storage';
 import './styles/colour-blind.css';
 import './styles/keyboard-mode.css';
 import './styles/focus-indicators.css';
+import './styles/reading-order.css';
 
 type TabOrderBridgeAction = 'enable' | 'disable' | 'status' | 'verify';
 
@@ -280,6 +283,29 @@ const handleMessage = (
     }
 
     sendResponse({ success: true });
+    return;
+  }
+
+  if (message.type === MessageType.TOGGLE_READING_ORDER) {
+    const payload = message.payload as ToggleReadingOrderPayload;
+
+    if (payload.enabled) {
+      readingOrderOverlay.enable();
+      void setInStorage('readingOrderEnabled', true, 'sync');
+    } else {
+      readingOrderOverlay.disable();
+      void setInStorage('readingOrderEnabled', false, 'sync');
+    }
+
+    sendResponse({ success: true });
+    return;
+  }
+
+  if (message.type === MessageType.REQUEST_READING_ORDER_STATS) {
+    const total = document.querySelectorAll('[data-a11y-reading-tracked]').length;
+    const mismatches = document.querySelectorAll('[data-a11y-reading-mismatch]').length;
+    const active = isReadingOrderActive();
+    sendResponse({ total, mismatches, active });
     return;
   }
 
@@ -699,6 +725,8 @@ const setupKeyboardModePostMessageBridge = (): void => {
   });
 };
 
+const readingOrderOverlay = new ReadingOrderOverlay();
+
 const init = (): void => {
   console.debug('[Content Script] Initializing');
   setupMessageListener();
@@ -754,6 +782,15 @@ const init = (): void => {
     );
     if (focusIndicatorsEnabled) {
       enableFocusIndicators();
+    }
+
+    const readingOrderEnabled = await getFromStorage<boolean>(
+      'readingOrderEnabled',
+      undefined,
+      'sync'
+    );
+    if (readingOrderEnabled) {
+      readingOrderOverlay.enable();
     }
   })();
 

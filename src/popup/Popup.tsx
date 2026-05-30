@@ -19,6 +19,7 @@ const SK = {
   SCREEN_READER: 'screenReaderEnabled',
   KEYBOARD_ONLY: 'keyboardOnlyEnabled',
   FOCUS_INDICATORS: 'focusIndicatorsEnabled',
+  READING_ORDER: 'readingOrderEnabled',
   COLOUR_BLIND: 'colourBlindMode',
 } as const;
 
@@ -28,6 +29,7 @@ interface FeatureState {
   screenReaderEnabled: boolean;
   keyboardOnlyEnabled: boolean;
   focusIndicatorsEnabled: boolean;
+  readingOrderEnabled: boolean;
   colourBlindMode: ColourBlindMode;
 }
 
@@ -37,6 +39,7 @@ const DEFAULT_FEATURE_STATE: FeatureState = {
   screenReaderEnabled: false,
   keyboardOnlyEnabled: false,
   focusIndicatorsEnabled: false,
+  readingOrderEnabled: false,
   colourBlindMode: 'none',
 };
 
@@ -127,6 +130,51 @@ const FocusIcon: React.FC = () => (
     <path d="M10 15v3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     <path d="M2 10h3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     <path d="M15 10h3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+  </svg>
+);
+
+const ReadingOrderIcon: React.FC = () => (
+  <svg className="feature-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    {/* Three numbered lines representing DOM reading sequence */}
+    <rect x="2" y="3" width="4" height="4" rx="1" fill="currentColor" opacity="0.35" />
+    <text
+      x="4"
+      y="6.2"
+      fontSize="3.2"
+      fontWeight="700"
+      fill="currentColor"
+      textAnchor="middle"
+      dominantBaseline="central"
+    >
+      1
+    </text>
+    <path d="M8 5h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    <rect x="2" y="8.5" width="4" height="4" rx="1" fill="currentColor" opacity="0.35" />
+    <text
+      x="4"
+      y="11.7"
+      fontSize="3.2"
+      fontWeight="700"
+      fill="currentColor"
+      textAnchor="middle"
+      dominantBaseline="central"
+    >
+      2
+    </text>
+    <path d="M8 10.5h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    <rect x="2" y="14" width="4" height="4" rx="1" fill="currentColor" opacity="0.35" />
+    <text
+      x="4"
+      y="17.2"
+      fontSize="3.2"
+      fontWeight="700"
+      fill="currentColor"
+      textAnchor="middle"
+      dominantBaseline="central"
+    >
+      3
+    </text>
+    <path d="M8 16h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
   </svg>
 );
 
@@ -252,6 +300,14 @@ const FEATURES: FeatureConfig[] = [
     name: 'Focus Indicators',
     description: 'Highlight missing focus styles',
   },
+  {
+    key: 'readingOrderEnabled',
+    storageKey: SK.READING_ORDER,
+    messageType: MessageType.TOGGLE_READING_ORDER,
+    Icon: ReadingOrderIcon,
+    name: 'Reading Order',
+    description: 'Highlight DOM vs visual order mismatches',
+  },
 ];
 
 interface SeverityCounts {
@@ -297,6 +353,7 @@ export const Popup: React.FC = () => {
         SK.SCREEN_READER,
         SK.KEYBOARD_ONLY,
         SK.FOCUS_INDICATORS,
+        SK.READING_ORDER,
         SK.COLOUR_BLIND,
         'showBadgeCount',
         'autoScan',
@@ -336,6 +393,7 @@ export const Popup: React.FC = () => {
         screenReaderEnabled: stored[SK.SCREEN_READER] === true,
         keyboardOnlyEnabled: stored[SK.KEYBOARD_ONLY] === true,
         focusIndicatorsEnabled: stored[SK.FOCUS_INDICATORS] === true,
+        readingOrderEnabled: stored[SK.READING_ORDER] === true,
         colourBlindMode: (stored[SK.COLOUR_BLIND] as ColourBlindMode | undefined) ?? 'none',
       });
 
