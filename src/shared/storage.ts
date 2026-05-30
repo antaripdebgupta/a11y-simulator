@@ -55,3 +55,12 @@ export const clearStorage = async (area: 'sync' | 'local' = 'local'): Promise<bo
     return false;
   }
 };
+
+export const normaliseChecklistUrl = (url: string): string => {
+  try {
+    const u = new URL(url);
+    return u.hostname + (u.pathname.replace(/\/$/, '') || '/');
+  } catch {
+    return url;
+  }
+};

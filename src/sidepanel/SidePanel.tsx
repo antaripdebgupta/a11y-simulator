@@ -22,10 +22,13 @@ import { sendToActiveTab } from '../shared/messaging';
 import { ViolationCard } from './components/ViolationCard';
 import { AriaTreeNodeItem } from './components/AriaTreeNode';
 import { FilterBar } from './components/FilterBar';
+import { ChecklistPanel } from './components/ChecklistPanel';
 import { getWcagVersion, getCriterionForRule } from '../shared/wcag-criteria';
+import { CHECKLIST_ITEMS } from '../shared/checklist-items';
+import { normaliseChecklistUrl } from '../shared/storage';
 import ErrorBoundary from './components/ErrorBoundary';
 
-type ActiveTab = 'violations' | 'aria-tree';
+type ActiveTab = 'violations' | 'aria-tree' | 'checklist';
 type ImpactFilter = 'All' | 'Critical' | 'Serious' | 'Moderate' | 'Minor' | 'Best Practice';
 
 const WCAG_TAG_RE = /^wcag\d{3,4}$/;
@@ -286,6 +289,37 @@ export const SidePanel: React.FC = () => {
 
   const [ignoredMap, setIgnoredMap] = useState<Record<string, string[]>>({});
   const [showIgnored, setShowIgnored] = useState(false);
+  const [checklistDoneCount, setChecklistDoneCount] = useState(0);
+
+  // ── Checklist badge: compute done count for current tab URL ────────────
+  useEffect(() => {
+    const computeCount = async () => {
+      try {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        const url = tab?.url ?? '';
+        const normUrl = normaliseChecklistUrl(url);
+        const stored = await chrome.storage.local.get('checklistState');
+        const allState = (stored.checklistState ?? {}) as Record<string, Record<string, boolean>>;
+        const pageState = allState[normUrl] ?? {};
+        setChecklistDoneCount(Object.values(pageState).filter(Boolean).length);
+      } catch {
+        // Tab may not be available yet
+      }
+    };
+
+    void computeCount();
+
+    // Re-compute when storage changes (e.g. ChecklistPanel writes)
+    const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'local' && changes.checklistState) {
+        void computeCount();
+      }
+    };
+    chrome.storage.onChanged.addListener(onChanged);
+    return () => {
+      chrome.storage.onChanged.removeListener(onChanged);
+    };
+  }, []);
 
   const loadIgnored = useCallback(async () => {
     try {
@@ -584,6 +618,20 @@ export const SidePanel: React.FC = () => {
           >
             ARIA Tree
           </button>
+          <button
+            className={`sidepanel__tab${activeTab === 'checklist' ? ' sidepanel__tab--active' : ''}`}
+            role="tab"
+            aria-selected={activeTab === 'checklist'}
+            aria-controls="panel-checklist"
+            id="tab-checklist"
+            onClick={() => setActiveTab('checklist')}
+            type="button"
+          >
+            Checklist
+            <span className="tab-badge tab-badge--blue">
+              {checklistDoneCount}/{CHECKLIST_ITEMS.length}
+            </span>
+          </button>
         </nav>
 
         <section
@@ -823,6 +871,16 @@ export const SidePanel: React.FC = () => {
               ))}
             </div>
           )}
+        </section>
+
+        <section
+          id="panel-checklist"
+          role="tabpanel"
+          aria-labelledby="tab-checklist"
+          hidden={activeTab !== 'checklist'}
+          className="sidepanel__panel"
+        >
+          <ChecklistPanel />
         </section>
       </div>
     </ErrorBoundary>
