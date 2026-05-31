@@ -27,6 +27,7 @@ import { getWcagVersion, getCriterionForRule } from '../shared/wcag-criteria';
 import { CHECKLIST_ITEMS } from '../shared/checklist-items';
 import { normaliseChecklistUrl } from '../shared/storage';
 import ErrorBoundary from './components/ErrorBoundary';
+import { CopyMarkdownButton } from './components/CopyMarkdownButton';
 
 type ActiveTab = 'violations' | 'aria-tree' | 'checklist';
 type ImpactFilter = 'All' | 'Critical' | 'Serious' | 'Moderate' | 'Minor' | 'Best Practice';
@@ -240,6 +241,7 @@ const isViolationIgnored = (violation: Result, ignoredMap: Record<string, string
 export const SidePanel: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('violations');
   const [violations, setViolations] = useState<Result[]>([]);
+  const [scanTime, setScanTime] = useState<Date | null>(null);
   const [ariaTree, setAriaTree] = useState<AriaTreeNode[]>([]);
   const [isScanning, setIsScanning] = useState(false);
   const [isLoadingTree, setIsLoadingTree] = useState(false);
@@ -291,7 +293,7 @@ export const SidePanel: React.FC = () => {
   const [showIgnored, setShowIgnored] = useState(false);
   const [checklistDoneCount, setChecklistDoneCount] = useState(0);
 
-  // ── Checklist badge: compute done count for current tab URL ────────────
+  // Checklist badge: compute done count for current tab URL
   useEffect(() => {
     const computeCount = async () => {
       try {
@@ -309,7 +311,6 @@ export const SidePanel: React.FC = () => {
 
     void computeCount();
 
-    // Re-compute when storage changes (e.g. ChecklistPanel writes)
     const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
       if (area === 'local' && changes.checklistState) {
         void computeCount();
@@ -378,6 +379,11 @@ export const SidePanel: React.FC = () => {
       });
       setViolations(response?.violations ?? []);
       setLiveCount(null);
+      setScanTime(new Date());
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab?.url) {
+        setPageUrl(tab.url);
+      }
     } catch (err) {
       console.error('[SidePanel] Scan failed:', err);
     } finally {
@@ -579,6 +585,12 @@ export const SidePanel: React.FC = () => {
               >
                 {isScanning ? 'Scanning…' : 'Re-scan'}
               </button>
+              <CopyMarkdownButton
+                violations={violations}
+                pageUrl={pageUrl}
+                scanTime={scanTime}
+                disabled={isScanning}
+              />
             </div>
           </div>
           <p

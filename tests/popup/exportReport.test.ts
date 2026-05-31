@@ -1,6 +1,7 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { Mock } from 'vitest';
-import { exportAsJSON, exportAsCSV, exportAsCompact } from '../../src/popup/utils/exportReport';
+import { exportAsJSON, exportAsCSV, exportAsCompact, exportAsMarkdown } from '../../src/popup/utils/exportReport';
+import type { Violation } from '../../src/popup/utils/exportReport';
 import type { Result } from 'axe-core';
 
 const mockCreateObjectURL = vi.fn().mockReturnValue('blob:test-url');
@@ -540,4 +541,168 @@ describe('Export Report Utils', () => {
       expect(row2![9]).toBe('#ffffff');
     });
   });
+
+  describe('exportAsMarkdown', () => {
+    const sampleViolations: Violation[] = [
+      {
+        id: 'bypass-nav',
+        impact: 'critical',
+        description: 'Repeated content needs skip links',
+        tags: ['wcag2a', 'wcag241'],
+        helpUrl: 'https://dequeuniversity.com/rules/axe/4.9/bypass',
+        nodes: [
+          {
+            html: '<div>Main content</div>',
+            target: ['div#main'],
+            failureSummary: 'No skip link found',
+            any: [],
+            all: [],
+            none: [],
+          },
+        ],
+      } as unknown as Violation,
+      {
+        id: 'color-contrast',
+        impact: 'serious',
+        description: 'Text elements must have sufficient color contrast',
+        tags: ['cat.color', 'wcag2aa', 'wcag143'],
+        helpUrl: 'https://dequeuniversity.com/rules/axe/4.9/color-contrast',
+        nodes: [
+          {
+            html: '<button style="color: red;">Click me</button>',
+            target: ['#btn1'],
+            failureSummary: 'Fix the contrast!',
+            any: [],
+            all: [],
+            none: [],
+          },
+          {
+            html: '<p style="color: pink;">Another one</p>',
+            target: ['p.low-contrast'],
+            failureSummary: 'Fix this too!',
+            any: [],
+            all: [],
+            none: [],
+          },
+        ],
+      } as unknown as Violation,
+    ];
+
+    it('Output contains the pageUrl in the header', () => {
+      const url = 'https://example.com/test-page';
+      const result = exportAsMarkdown(sampleViolations, url, new Date(2026, 4, 31, 11, 0));
+      expect(result).toContain('**Page:** https://example.com/test-page');
+    });
+
+    it('Output contains formatted date string', () => {
+      const date = new Date(2026, 4, 31, 11, 0); // 31 May 2026, 11:00
+      const result = exportAsMarkdown(sampleViolations, 'https://example.com', date);
+      expect(result).toContain('**Scanned:** 31 May 2026, 11:00');
+    });
+
+    it('Critical violations appear before serious violations', () => {
+      const result = exportAsMarkdown(sampleViolations, 'https://example.com', new Date());
+      const criticalIndex = result.indexOf('### Critical');
+      const seriousIndex = result.indexOf('### Serious');
+      expect(criticalIndex).toBeLessThan(seriousIndex);
+    });
+
+    it('Empty severity groups are not rendered (no "### Moderate (0)" heading)', () => {
+      const result = exportAsMarkdown(sampleViolations, 'https://example.com', new Date());
+      expect(result).not.toContain('### Moderate');
+      expect(result).not.toContain('### Minor');
+      expect(result).not.toContain('### Best Practice');
+    });
+
+    it('Selector longer than 60 chars is truncated with …', () => {
+      const longSelector = 'div.container > main.content > section.feature-section > div.card-grid > div.card-item > button.btn-primary.btn-large';
+      const longViolation: Violation[] = [
+        {
+          id: 'button-name',
+          impact: 'critical',
+          description: 'Buttons must have discernible text',
+          tags: ['wcag2a', 'wcag111'],
+          nodes: [
+            {
+              target: [longSelector],
+              html: '<button></button>',
+            },
+          ],
+        } as unknown as Violation,
+      ];
+      const result = exportAsMarkdown(longViolation, 'https://example.com', new Date());
+      const expectedTruncated = longSelector.slice(0, 60) + '…';
+      expect(result).toContain(`\`${expectedTruncated}\``);
+    });
+
+    it('Multi-element violation shows "(+N more)" in element column', () => {
+      const result = exportAsMarkdown(sampleViolations, 'https://example.com', new Date());
+      expect(result).toContain('`#btn1` (+1 more)');
+    });
+
+    it('WCAG tag "wcag111" is formatted as "1.1.1"', () => {
+      const v: Violation[] = [
+        {
+          id: 'img-alt',
+          impact: 'critical',
+          description: 'Alt text required',
+          tags: ['wcag111', 'wcag2a'],
+          nodes: [{ target: ['img'], html: '<img>' }],
+        } as unknown as Violation,
+      ];
+      const result = exportAsMarkdown(v, 'https://example.com', new Date());
+      expect(result).toContain('1.1.1 (A)');
+    });
+
+    it('WCAG level "wcag2aa" is formatted as "(AA)"', () => {
+      const result = exportAsMarkdown(sampleViolations, 'https://example.com', new Date());
+      expect(result).toContain('1.4.3 (AA)');
+    });
+
+    it('Zero violations: returns a valid markdown string with the summary line showing "0 violations" and no group headings', () => {
+      const result = exportAsMarkdown([], 'https://example.com', new Date(2026, 4, 31, 11, 0));
+      expect(result).toContain('**Total violations:** 0 (0 critical, 0 serious, 0 moderate, 0 minor)');
+      expect(result).not.toContain('### Critical');
+      expect(result).not.toContain('### Serious');
+      expect(result).not.toContain('### Moderate');
+      expect(result).not.toContain('### Minor');
+      expect(result).not.toContain('### Best Practice');
+    });
+
+    it('Description containing <img> renders as \\<img\\> in output', () => {
+      const v: Violation[] = [
+        {
+          id: 'image-alt',
+          impact: 'critical',
+          description: 'Ensure <img> elements have alternative text',
+          tags: ['wcag111', 'wcag2a'],
+          nodes: [{ target: ['img'], html: '<img>' }],
+        } as unknown as Violation,
+      ];
+      const result = exportAsMarkdown(v, 'https://example.com', new Date());
+      expect(result).toContain('Ensure \\<img\\> elements have alternative text');
+    });
+
+    it('Description containing <iframe> and <frame> renders with both escaped', () => {
+      const v: Violation[] = [
+        {
+          id: 'frame-title',
+          impact: 'serious',
+          description: 'Ensure <iframe> and <frame> elements have an accessible name',
+          tags: ['wcag241', 'wcag2a'],
+          nodes: [{ target: ['iframe'], html: '<iframe>' }],
+        } as unknown as Violation,
+      ];
+      const result = exportAsMarkdown(v, 'https://example.com', new Date());
+      expect(result).toContain('Ensure \\<iframe\\> and \\<frame\\> elements have an accessible name');
+    });
+
+    it('The function is pure: calling it twice with the same args returns identical strings', () => {
+      const date = new Date(2026, 4, 31, 11, 0);
+      const res1 = exportAsMarkdown(sampleViolations, 'https://example.com', date);
+      const res2 = exportAsMarkdown(sampleViolations, 'https://example.com', date);
+      expect(res1).toBe(res2);
+    });
+  });
 });
+
