@@ -1,4 +1,4 @@
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import type { Mock } from 'vitest';
 import { requestAxeScanForCurrentTab } from '../../src/content/axe-runner';
 import type { Result } from 'axe-core';

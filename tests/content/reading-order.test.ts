@@ -71,8 +71,8 @@ describe('Reading Order Overlay', () => {
 
     const badges = overlay!.querySelectorAll(`.${BADGE_CLASS}`);
     expect(badges).toHaveLength(2);
-    expect(badges[0].textContent).toBe('1');
-    expect(badges[1].textContent).toBe('2');
+    expect(badges[0]!.textContent).toBe('1');
+    expect(badges[1]!.textContent).toBe('2');
 
     // Should set data attributes
     const elements = document.querySelectorAll(`[${TRACKED_ATTR}]`);
@@ -168,8 +168,8 @@ describe('Reading Order Overlay', () => {
   it('should detect mismatch when DOM order differs from visual reading order', () => {
     // el1 is first in DOM, but placed visually below (top: 100)
     // el2 is second in DOM, but placed visually above (top: 10)
-    const el1 = makeElement('p', 'First DOM', {}, { top: 100, left: 10 });
-    const el2 = makeElement('p', 'Second DOM', {}, { top: 10, left: 10 });
+    makeElement('p', 'First DOM', {}, { top: 100, left: 10 });
+    makeElement('p', 'Second DOM', {}, { top: 10, left: 10 });
 
     renderReadingOrder();
 
@@ -206,7 +206,7 @@ describe('Reading Order Overlay', () => {
     const overlay = document.getElementById(OVERLAY_ID);
     const mismatchBadges = overlay!.querySelectorAll(`.${MISMATCH_CLASS}`);
     expect(mismatchBadges).toHaveLength(1);
-    expect(mismatchBadges[0].textContent).toBe('1');
+    expect(mismatchBadges[0]!.textContent).toBe('1');
   });
 
   it('should cap rendering at 300 elements and show a warning badge', () => {

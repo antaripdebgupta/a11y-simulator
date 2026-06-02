@@ -62,7 +62,7 @@ describe('Focus Indicators Mode', () => {
   it('correctly flags element as violation if it lacks outline on focus', () => {
     const btn = makeElement('button');
     enableFocusIndicators();
-    const getComputedStyleSpy = vi.spyOn(window, 'getComputedStyle').mockImplementation((el) => {
+    const getComputedStyleSpy = vi.spyOn(window, 'getComputedStyle').mockImplementation((_el) => {
       return {
         outlineStyle: 'none',
         outlineWidth: '0px',
@@ -76,7 +76,7 @@ describe('Focus Indicators Mode', () => {
   it('does NOT flag element as violation if it has outline on focus', () => {
     const btn = makeElement('button');
     enableFocusIndicators();
-    const getComputedStyleSpy = vi.spyOn(window, 'getComputedStyle').mockImplementation((el) => {
+    const getComputedStyleSpy = vi.spyOn(window, 'getComputedStyle').mockImplementation((_el) => {
       return {
         outlineStyle: 'solid',
         outlineWidth: '3px',

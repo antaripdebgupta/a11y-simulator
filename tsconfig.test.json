@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "types": ["chrome", "vite/client", "node", "vitest/globals"]
+  },
+  "include": ["src/**/*", "tests/**/*", "vitest.setup.ts"]
+}

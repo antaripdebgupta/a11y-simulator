@@ -9,5 +9,6 @@ export default defineConfig({
     // --experimental-require-module (Node 22.0+, stable in 22.12) allows CJS
     // to synchronously require ES modules, resolving the crash.
     execArgv: ['--experimental-require-module'],
+    typecheck: { tsconfig: './tsconfig.test.json' },
   },
 });
