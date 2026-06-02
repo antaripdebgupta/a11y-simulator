@@ -89,3 +89,12 @@ export interface AriaTreeNode {
   selector: string;
   children: AriaTreeNode[];
 }
+
+/** Framework detected by the component-detector. */
+export type ComponentFramework = 'react' | 'vue' | 'angular' | 'unknown';
+
+export interface EnrichedAxeNode {
+  componentName?: string | null;
+  componentFramework?: ComponentFramework | null;
+  componentFile?: string | null;
+}

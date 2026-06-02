@@ -1,5 +1,6 @@
 import axe from 'axe-core';
 import type { Result } from 'axe-core';
+import type { EnrichedAxeNode } from '../../shared/messages';
 
 const getExportFilename = async (ext: string): Promise<string> => {
   let hostname = 'unknown';
@@ -98,6 +99,7 @@ export const exportAsJSON = async (violations?: Result[] | null): Promise<void> 
     const enrichedNodes = (v.nodes || []).map((node) => {
       const ccData = extractContrastData(node, v.id || '');
       const rawCcData = node.any?.find((c) => c.id === 'color-contrast')?.data;
+      const enrichedMeta = node as unknown as EnrichedAxeNode;
       return {
         ...node,
         outerHTML: node.html,
@@ -107,6 +109,12 @@ export const exportAsJSON = async (violations?: Result[] | null): Promise<void> 
         bgColor: ccData?.bgColor ?? undefined,
         fontSize: rawCcData?.fontSize,
         fontWeight: rawCcData?.fontWeight,
+        ...(enrichedMeta.componentName
+          ? {
+              component: enrichedMeta.componentName,
+              framework: enrichedMeta.componentFramework,
+            }
+          : {}),
       };
     });
 
@@ -173,6 +181,8 @@ export const exportAsCSV = async (violations?: Result[] | null): Promise<void> =
     'WCAG Level',
     'Description',
     'Element Selector',
+    'Component Name',
+    'Framework',
     'Failure Summary',
     'Outer HTML',
     'Contrast Ratio',
@@ -198,6 +208,9 @@ export const exportAsCSV = async (violations?: Result[] | null): Promise<void> =
           : String(node.target || '');
         const failureSummary = node.failureSummary || '';
         const outerHTML = node.html || '';
+        const enrichedMeta = node as unknown as EnrichedAxeNode;
+        const componentName = enrichedMeta.componentName ?? '';
+        const framework = enrichedMeta.componentFramework ?? '';
 
         const ccData = extractContrastData(node, id);
         const contrastRatio =
@@ -213,6 +226,8 @@ export const exportAsCSV = async (violations?: Result[] | null): Promise<void> =
           wcagLevel,
           description,
           selector,
+          componentName,
+          framework,
           failureSummary,
           outerHTML,
           contrastRatio,
@@ -223,7 +238,22 @@ export const exportAsCSV = async (violations?: Result[] | null): Promise<void> =
         ]);
       });
     } else {
-      rows.push([id, impact, wcagLevel, description, '', '', '', '', '', '', helpUrl, tags]);
+      rows.push([
+        id,
+        impact,
+        wcagLevel,
+        description,
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        helpUrl,
+        tags,
+      ]);
     }
   });
 
@@ -257,6 +287,8 @@ interface CompactNode {
   count?: number | undefined;
   selectors?: string[] | undefined;
   html_example?: string | undefined;
+  component?: string | undefined;
+  framework?: string | undefined;
 }
 
 interface CompactViolation {
@@ -375,6 +407,7 @@ export const exportAsCompact = async (
 
       const outerHTML = node.html || '';
       const selector = node.target && node.target[0] ? String(node.target[0]) : '';
+      const enrichedMeta = node as unknown as EnrichedAxeNode;
 
       let contrast: CompactNode['contrast'] = undefined;
       const ccData = extractContrastData(node, v.id || '');
@@ -396,6 +429,8 @@ export const exportAsCompact = async (
         outerHTML,
         selector,
         contrast,
+        component: enrichedMeta.componentName ?? undefined,
+        framework: enrichedMeta.componentFramework ?? undefined,
       };
     });
 
@@ -439,6 +474,10 @@ export const exportAsCompact = async (
           nodeObj.count = count;
           nodeObj.selectors = g.nodes.map((n) => n.selector);
           nodeObj.html_example = firstNode.outerHTML.slice(0, 100);
+        }
+        if (firstNode.component) {
+          nodeObj.component = firstNode.component;
+          nodeObj.framework = firstNode.framework;
         }
       }
 

@@ -446,6 +446,8 @@ describe('Export Report Utils', () => {
         'WCAG Level',
         'Description',
         'Element Selector',
+        'Component Name',
+        'Framework',
         'Failure Summary',
         'Outer HTML',
         'Contrast Ratio',
@@ -461,11 +463,13 @@ describe('Export Report Utils', () => {
       expect(ccRow1).toBeDefined();
       expect(ccRow1![1]).toBe('serious');
       expect(ccRow1![2]).toBe('AA');
-      expect(ccRow1![5]).toBe('Fix the contrast!');
-      expect(ccRow1![6]).toBe('<button style=color: red;>Click me</button>'); // outer HTML contains double quotes which were removed in our test parser or escaped in csv
-      expect(ccRow1![7]).toBe('2.5');
-      expect(ccRow1![8]).toBe('#ff0000');
-      expect(ccRow1![9]).toBe('#ffffff');
+      expect(ccRow1![5]).toBe(''); // Component Name (not detected, so empty string)
+      expect(ccRow1![6]).toBe(''); // Framework
+      expect(ccRow1![7]).toBe('Fix the contrast!');
+      expect(ccRow1![8]).toBe('<button style=color: red;>Click me</button>'); // outer HTML contains double quotes which were removed in our test parser or escaped in csv
+      expect(ccRow1![9]).toBe('2.5');
+      expect(ccRow1![10]).toBe('#ff0000');
+      expect(ccRow1![11]).toBe('#ffffff');
     });
 
     it('correctly extracts contrast data for color-contrast-enhanced and link-in-text-block in CSV', async () => {
@@ -530,15 +534,15 @@ describe('Export Report Utils', () => {
 
       const row1 = lines.find((r) => r[0] === 'color-contrast-enhanced');
       expect(row1).toBeDefined();
-      expect(row1![7]).toBe('4.6');
-      expect(row1![8]).toBe('#000000');
-      expect(row1![9]).toBe('#ffffff');
+      expect(row1![9]).toBe('4.6');
+      expect(row1![10]).toBe('#000000');
+      expect(row1![11]).toBe('#ffffff');
 
       const row2 = lines.find((r) => r[0] === 'link-in-text-block');
       expect(row2).toBeDefined();
-      expect(row2![7]).toBe('3.5');
-      expect(row2![8]).toBe('#0000ee');
-      expect(row2![9]).toBe('#ffffff');
+      expect(row2![9]).toBe('3.5');
+      expect(row2![10]).toBe('#0000ee');
+      expect(row2![11]).toBe('#ffffff');
     });
   });
 
