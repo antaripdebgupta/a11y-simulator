@@ -1,5 +1,14 @@
 import React, { useState } from 'react';
-import type { FallbackGroup } from '../SidePanel';
+
+export interface FallbackGroup {
+  ruleId: string;
+  impact: string;
+  helpUrl: string;
+  description: string;
+  elementTag: string;
+  elementCount: number;
+  selectors: string[];
+}
 
 interface FallbackGroupCardProps {
   group: FallbackGroup;
@@ -61,7 +70,7 @@ export const FallbackGroupCard: React.FC<FallbackGroupCardProps> = ({
       </div>
 
       <div className="fallback-group-card__selectors">
-        {selectorsToShow.map((selector) => (
+        {selectorsToShow.map((selector: string) => (
           <div key={selector} className="fallback-group-card__selector-row">
             <code className="fallback-group-card__selector-code" title={selector}>
               {selector}

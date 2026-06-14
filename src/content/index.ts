@@ -216,6 +216,20 @@ const handleMessage = (
   _sender: chrome.runtime.MessageSender,
   sendResponse: (response?: unknown) => void
 ): void => {
+  if (message.type === MessageType.RESET_ALL_FEATURES) {
+    clearTabOrder();
+    destroyScreenReader();
+    applyColourBlindFilter('none');
+    disableKeyboardOnly();
+    disableFocusIndicators();
+    readingOrderOverlay.disable();
+
+    document.querySelectorAll('[data-a11y-simulator]').forEach((node) => node.remove());
+
+    sendResponse({ success: true });
+    return;
+  }
+
   if (message.type === MessageType.TOGGLE_TAB_ORDER) {
     const payload = message.payload as ToggleTabOrderPayload;
 
@@ -313,6 +327,12 @@ const handleMessage = (
     void requestAxeScanForCurrentTab().then((violations) => {
       sendResponse({ violations });
     });
+    return;
+  }
+
+  if (message.type === 'RUN_SCAN') {
+    void runAndReportScan();
+    sendResponse({ success: true });
     return;
   }
 

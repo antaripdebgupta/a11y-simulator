@@ -6,6 +6,7 @@ import {
   type ViolationCountPayload,
   type ToggleTabOrderPayload,
 } from '../shared/messages';
+import { meetsThreshold, type MinSeverity } from '../shared/constants';
 
 const BADGE_COLORS = {
   safe: '#1f7a1f',
@@ -183,9 +184,37 @@ const handleAxeScanRequest = async (
     await resetBadge(tabId);
 
     const violations = await runAxeScanForTab(tabId);
-    await updateBadge(tabId, violations.length);
-    console.debug(`[Service Worker] Axe scan complete: ${violations.length} violations found`);
-    return { violations };
+
+    const syncSettings = await chrome.storage.sync.get(['minSeverity']);
+    const minSeverity = (syncSettings.minSeverity as MinSeverity) || 'minor';
+
+    const filteredViolations = violations.filter((v) => meetsThreshold(v.impact, minSeverity));
+
+    const counts = { critical: 0, serious: 0, moderate: 0, minor: 0 };
+    filteredViolations.forEach((v) => {
+      const impact = v.impact;
+      if (
+        impact === 'critical' ||
+        impact === 'serious' ||
+        impact === 'moderate' ||
+        impact === 'minor'
+      ) {
+        counts[impact]++;
+      }
+    });
+
+    await chrome.storage.local.set({
+      a11y_severity_counts: counts,
+      [`violations_${tabId}`]: filteredViolations,
+      [`violationCount_${tabId}`]: filteredViolations.length,
+    });
+
+    await updateBadge(tabId, filteredViolations.length);
+
+    console.debug(
+      `[Service Worker] Axe scan complete: ${filteredViolations.length} violations found`
+    );
+    return { violations: filteredViolations };
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     if (
@@ -282,6 +311,24 @@ const processMessage = (
     return true;
   }
 
+  if (message.type === MessageType.RESET_ALL_FEATURES) {
+    chrome.tabs.query({ active: true, currentWindow: true }, async (tabs) => {
+      const activeTab = tabs[0];
+      const tabId = activeTab?.id;
+      const badgeScope = typeof tabId === 'number' && tabId > 0 ? { tabId } : {};
+      await chrome.action.setBadgeText({ text: '', ...badgeScope });
+      if (tabId) {
+        await chrome.storage.local.remove([
+          `violationCount_${tabId}`,
+          `violations_${tabId}`,
+          'a11y_severity_counts',
+        ]);
+      }
+    });
+    sendResponse({ success: true });
+    return true;
+  }
+
   if (message.type === MessageType.POPUP_OPENED || message.type === MessageType.SIDEPANEL_OPENED) {
     sendResponse({ success: true });
     return false;
@@ -292,18 +339,101 @@ const processMessage = (
   return false;
 };
 
+let intervalScanTabId: number | null = null;
+
+const getIntervalScanTabId = async (): Promise<number | null> => {
+  if (intervalScanTabId !== null) {
+    return intervalScanTabId;
+  }
+  const result = await chrome.storage.local.get('intervalScanTabId');
+  if (typeof result.intervalScanTabId === 'number') {
+    intervalScanTabId = result.intervalScanTabId;
+    return intervalScanTabId;
+  }
+  return null;
+};
+
+const startIntervalScan = async (seconds: number) => {
+  try {
+    const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (activeTab?.id) {
+      intervalScanTabId = activeTab.id;
+      await chrome.storage.local.set({ intervalScanTabId: activeTab.id });
+      if (chrome.alarms) {
+        await chrome.alarms.clear('intervalScan');
+        chrome.alarms.create('intervalScan', { periodInMinutes: seconds / 60 });
+      }
+      console.debug(
+        `[Service Worker] Started interval scan alarm on tab ${activeTab.id} every ${seconds} seconds`
+      );
+    }
+  } catch (error) {
+    console.error('[Service Worker] Failed to start interval scan:', error);
+  }
+};
+
+const stopIntervalScan = async () => {
+  intervalScanTabId = null;
+  await chrome.storage.local.remove('intervalScanTabId');
+  if (chrome.alarms) {
+    await chrome.alarms.clear('intervalScan');
+  }
+  console.debug('[Service Worker] Stopped interval scan alarm');
+};
+
+const stopIntervalScanAndSyncSettings = async () => {
+  await stopIntervalScan();
+  await chrome.storage.sync.set({ intervalScanEnabled: false });
+};
+
+const handleIntervalScanSettingsChange = async () => {
+  const settings = await chrome.storage.sync.get(['intervalScanEnabled', 'intervalScanSeconds']);
+  const enabled = settings.intervalScanEnabled === true;
+  const seconds =
+    typeof settings.intervalScanSeconds === 'number' ? settings.intervalScanSeconds : 30;
+
+  if (enabled) {
+    await startIntervalScan(seconds);
+  } else {
+    await stopIntervalScan();
+  }
+};
+
 const setupListeners = (): void => {
   console.debug('[Service Worker] Setting up message and tab listeners');
   chrome.runtime.onMessage.addListener(processMessage);
 
+  if (chrome.alarms) {
+    chrome.alarms.onAlarm.addListener(async (alarm) => {
+      if (alarm.name === 'intervalScan') {
+        const tabId = await getIntervalScanTabId();
+        if (tabId) {
+          console.debug(
+            `[Service Worker] Alarm 'intervalScan' fired, sending RUN_SCAN to tab ${tabId}`
+          );
+          await chrome.tabs.sendMessage(tabId, { type: 'RUN_SCAN' }).catch((error) => {
+            console.warn(`[Service Worker] Failed to send RUN_SCAN to tab ${tabId}:`, error);
+          });
+        }
+      }
+    });
+  }
+
   chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+    void getIntervalScanTabId().then((scanTabId) => {
+      if (scanTabId === tabId && changeInfo.status === 'loading') {
+        console.debug(`[Service Worker] Tab ${tabId} navigated away, stopping interval scan`);
+        void stopIntervalScanAndSyncSettings();
+      }
+    });
+
     if (changeInfo.status === 'loading') {
       console.debug(`[Service Worker] Tab ${tabId} loading, resetting badge and count cache`);
       void resetBadge(tabId).catch((error) => {
         console.error('[Service Worker] Failed to reset badge:', error);
       });
 
-      chrome.storage.local.get('persistLastScan', (result) => {
+      chrome.storage.sync.get('persistLastScan', (result) => {
         const persist = result.persistLastScan !== false;
         if (!persist) {
           void chrome.storage.local.remove([
@@ -317,22 +447,35 @@ const setupListeners = (): void => {
   });
 
   chrome.tabs.onRemoved.addListener((tabId) => {
+    void getIntervalScanTabId().then((scanTabId) => {
+      if (scanTabId === tabId) {
+        console.debug(`[Service Worker] Tab ${tabId} removed, stopping interval scan`);
+        void stopIntervalScanAndSyncSettings();
+      }
+    });
     void chrome.storage.local.remove([`violationCount_${tabId}`, `violations_${tabId}`]);
   });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName === 'sync' && changes.showBadgeCount) {
-      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-        const activeTab = tabs[0];
-        if (activeTab?.id) {
-          chrome.storage.local.get(`violationCount_${activeTab.id}`, (result) => {
-            const count = (result as Record<string, any>)[`violationCount_${activeTab.id}`] ?? 0;
-            void updateBadge(activeTab.id, Number(count));
-          });
-        }
-      });
+    if (areaName === 'sync') {
+      if (changes.showBadgeCount) {
+        chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+          const activeTab = tabs[0];
+          if (activeTab?.id) {
+            chrome.storage.local.get(`violationCount_${activeTab.id}`, (result) => {
+              const count = (result as Record<string, any>)[`violationCount_${activeTab.id}`] ?? 0;
+              void updateBadge(activeTab.id, Number(count));
+            });
+          }
+        });
+      }
+
+      if (changes.intervalScanEnabled || changes.intervalScanSeconds) {
+        void handleIntervalScanSettingsChange();
+      }
     }
   });
+
   chrome.commands.onCommand.addListener(async (command) => {
     if (command === 'toggle-sidepanel') {
       try {

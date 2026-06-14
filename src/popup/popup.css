@@ -1156,3 +1156,129 @@ body {
     color: #fca5a5;
   }
 }
+
+.settings-label-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.badge-new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  background-color: #2563eb;
+  color: #ffffff;
+  border-radius: 4px;
+  line-height: 1;
+}
+
+@media (prefers-color-scheme: dark) {
+  .badge-new {
+    background-color: #3b82f6;
+    color: #ffffff;
+  }
+}
+
+.settings-select-container {
+  flex-shrink: 0;
+}
+
+.settings-select {
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.settings-select:focus-visible {
+  border-color: var(--color-blue);
+  box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.15);
+}
+
+.settings-reset-btn.settings-reset-btn--success {
+  background: #dcfce7;
+  color: #15803d;
+  border-color: #bbf7d0;
+  cursor: default;
+}
+
+@media (prefers-color-scheme: dark) {
+  .settings-reset-btn.settings-reset-btn--success {
+    background: #14532d;
+    color: #4ade80;
+    border-color: #166534;
+  }
+}
+
+/* Interval scan dot next to violation badge */
+.interval-scan-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--color-blue);
+  margin-left: 6px;
+  display: inline-block;
+  flex-shrink: 0;
+  animation: pulse-dot 1.5s infinite ease-in-out;
+}
+
+@keyframes pulse-dot {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.5;
+  }
+  50% {
+    transform: scale(1.15);
+    opacity: 1;
+    box-shadow: 0 0 6px var(--color-blue);
+  }
+  100% {
+    transform: scale(0.85);
+    opacity: 0.5;
+  }
+}
+
+.interval-input-container {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.interval-seconds-input {
+  width: 50px;
+  height: 22px;
+  padding: 0 6px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.interval-seconds-input:focus {
+  border-color: var(--color-blue);
+  box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.15);
+}
+
+.interval-input-suffix {
+  font-size: 10px;
+  color: var(--color-text-secondary);
+}

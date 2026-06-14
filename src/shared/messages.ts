@@ -17,6 +17,7 @@ export enum MessageType {
   /** Request a serialised ARIA/accessibility tree of the active page */
   REQUEST_ARIA_TREE = 'REQUEST_ARIA_TREE',
   REQUEST_READING_ORDER_STATS = 'REQUEST_READING_ORDER_STATS',
+  RESET_ALL_FEATURES = 'RESET_ALL_FEATURES',
 }
 
 export interface Message<T = unknown> {

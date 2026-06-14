@@ -12,6 +12,7 @@ import { ColourBlindPicker } from './components/ColourBlindPicker';
 import { SeverityBreakdown } from './components/SeverityBreakdown';
 import { exportAsJSON, exportAsCSV, exportAsCompact } from './utils/exportReport';
 import { ContrastChecker } from './components/ContrastChecker';
+import { DEFAULT_SETTINGS, type Settings, type MinSeverity } from '../shared/constants';
 
 const SK = {
   AXE: 'axeEnabled',
@@ -335,9 +336,15 @@ export const Popup: React.FC = () => {
   const [severityCounts, setSeverityCounts] = useState<SeverityCounts>(DEFAULT_SEVERITY_COUNTS);
 
   // Settings Panel states
-  const [showBadgeCount, setShowBadgeCount] = useState(true);
-  const [autoScan, setAutoScan] = useState(true);
-  const [persistLastScan, setPersistLastScan] = useState(true);
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [resetSuccess, setResetSuccess] = useState(false);
+  const [intervalInputVal, setIntervalInputVal] = useState<string>(
+    String(DEFAULT_SETTINGS.intervalScanSeconds)
+  );
+
+  useEffect(() => {
+    setIntervalInputVal(String(settings.intervalScanSeconds));
+  }, [settings.intervalScanSeconds]);
 
   // Export dropdown state
   const [exportDropdownOpen, setExportDropdownOpen] = useState(false);
@@ -357,13 +364,12 @@ export const Popup: React.FC = () => {
         SK.COLOUR_BLIND,
         'showBadgeCount',
         'autoScan',
-      ];
-      const localKeys = [
         'persistLastScan',
-        'previousViolationCount',
-        'lastDeltaDirection',
-        'a11y_severity_counts',
+        'minSeverity',
+        'intervalScanEnabled',
+        'intervalScanSeconds',
       ];
+      const localKeys = ['previousViolationCount', 'lastDeltaDirection', 'a11y_severity_counts'];
       if (activeTabId !== null) {
         localKeys.push(`violationCount_${activeTabId}`);
       }
@@ -398,9 +404,29 @@ export const Popup: React.FC = () => {
       });
 
       // Load settings
-      setShowBadgeCount(stored.showBadgeCount !== false);
-      setAutoScan(stored.autoScan !== false);
-      setPersistLastScan(stored.persistLastScan !== false);
+      setSettings({
+        showBadgeCount:
+          storedSync.showBadgeCount !== undefined
+            ? storedSync.showBadgeCount === true
+            : DEFAULT_SETTINGS.showBadgeCount,
+        autoScan:
+          storedSync.autoScan !== undefined
+            ? storedSync.autoScan === true
+            : DEFAULT_SETTINGS.autoScan,
+        persistLastScan:
+          storedSync.persistLastScan !== undefined
+            ? storedSync.persistLastScan === true
+            : DEFAULT_SETTINGS.persistLastScan,
+        minSeverity: (storedSync.minSeverity as MinSeverity) || DEFAULT_SETTINGS.minSeverity,
+        intervalScanEnabled:
+          storedSync.intervalScanEnabled !== undefined
+            ? storedSync.intervalScanEnabled === true
+            : DEFAULT_SETTINGS.intervalScanEnabled,
+        intervalScanSeconds:
+          typeof storedSync.intervalScanSeconds === 'number'
+            ? storedSync.intervalScanSeconds
+            : DEFAULT_SETTINGS.intervalScanSeconds,
+      });
 
       // Populate the count immediately from the last persisted scan result
       if (activeTabId !== null) {
@@ -450,6 +476,20 @@ export const Popup: React.FC = () => {
             (changes.a11y_severity_counts.newValue as SeverityCounts) ?? DEFAULT_SEVERITY_COUNTS
           );
         }
+      } else if (areaName === 'sync') {
+        setSettings((prev) => {
+          const next = { ...prev };
+          if (changes.intervalScanEnabled) {
+            next.intervalScanEnabled = changes.intervalScanEnabled.newValue === true;
+          }
+          if (changes.intervalScanSeconds) {
+            next.intervalScanSeconds =
+              typeof changes.intervalScanSeconds.newValue === 'number'
+                ? changes.intervalScanSeconds.newValue
+                : DEFAULT_SETTINGS.intervalScanSeconds;
+          }
+          return next;
+        });
       }
     };
     chrome.storage.onChanged.addListener(handleStorageChange);
@@ -532,36 +572,92 @@ export const Popup: React.FC = () => {
   }, []);
 
   const handleToggleShowBadgeCount = useCallback(async () => {
-    const nextValue = !showBadgeCount;
+    const nextValue = !settings.showBadgeCount;
     await chrome.storage.sync.set({ showBadgeCount: nextValue });
-    setShowBadgeCount(nextValue);
-  }, [showBadgeCount]);
+    setSettings((prev) => ({ ...prev, showBadgeCount: nextValue }));
+  }, [settings.showBadgeCount]);
 
   const handleToggleAutoScan = useCallback(async () => {
-    const nextValue = !autoScan;
+    const nextValue = !settings.autoScan;
     await chrome.storage.sync.set({ autoScan: nextValue });
-    setAutoScan(nextValue);
-  }, [autoScan]);
+    setSettings((prev) => ({ ...prev, autoScan: nextValue }));
+  }, [settings.autoScan]);
 
   const handleTogglePersistLastScan = useCallback(async () => {
-    const nextValue = !persistLastScan;
-    await chrome.storage.local.set({ persistLastScan: nextValue });
-    setPersistLastScan(nextValue);
-  }, [persistLastScan]);
+    const nextValue = !settings.persistLastScan;
+    await chrome.storage.sync.set({ persistLastScan: nextValue });
+    setSettings((prev) => ({ ...prev, persistLastScan: nextValue }));
+  }, [settings.persistLastScan]);
+
+  const handleMinSeverityChange = useCallback(async (value: MinSeverity) => {
+    await chrome.storage.sync.set({ minSeverity: value });
+    setSettings((prev) => ({ ...prev, minSeverity: value }));
+  }, []);
+
+  const handleToggleIntervalScan = useCallback(async () => {
+    const nextValue = !settings.intervalScanEnabled;
+    await chrome.storage.sync.set({ intervalScanEnabled: nextValue });
+    setSettings((prev) => ({ ...prev, intervalScanEnabled: nextValue }));
+  }, [settings.intervalScanEnabled]);
+
+  const handleIntervalInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value.replace(/\D/g, '');
+    setIntervalInputVal(val);
+  };
+
+  const handleIntervalInputSave = async () => {
+    let seconds = parseInt(intervalInputVal, 10);
+    if (isNaN(seconds)) {
+      seconds = 30;
+    }
+    if (seconds < 5) {
+      seconds = 5;
+    } else if (seconds > 300) {
+      seconds = 300;
+    }
+    setIntervalInputVal(String(seconds));
+
+    await chrome.storage.sync.set({ intervalScanSeconds: seconds });
+    setSettings((prev) => ({ ...prev, intervalScanSeconds: seconds }));
+  };
+
+  const handleIntervalInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.currentTarget.blur();
+    }
+  };
 
   const handleResetSettings = useCallback(async () => {
-    await Promise.all([
-      chrome.storage.sync.set({
-        showBadgeCount: true,
-        autoScan: true,
-      }),
-      chrome.storage.local.set({
-        persistLastScan: true,
-      }),
-    ]);
-    setShowBadgeCount(true);
-    setAutoScan(true);
-    setPersistLastScan(true);
+    await chrome.storage.sync.set(DEFAULT_SETTINGS);
+    await chrome.storage.local.remove('ignoredViolations');
+
+    const featureDefaults = {
+      [SK.AXE]: false,
+      [SK.TAB_ORDER]: false,
+      [SK.SCREEN_READER]: false,
+      [SK.KEYBOARD_ONLY]: false,
+      [SK.FOCUS_INDICATORS]: false,
+      [SK.READING_ORDER]: false,
+      [SK.COLOUR_BLIND]: 'none',
+    };
+    await chrome.storage.sync.set(featureDefaults);
+
+    setSettings({ ...DEFAULT_SETTINGS });
+    setFeatureState(DEFAULT_FEATURE_STATE);
+
+    await tryTabMessage({
+      type: MessageType.RESET_ALL_FEATURES,
+    });
+    await chrome.runtime
+      .sendMessage({
+        type: MessageType.RESET_ALL_FEATURES,
+      })
+      .catch(() => {});
+
+    setResetSuccess(true);
+    setTimeout(() => {
+      setResetSuccess(false);
+    }, 2000);
   }, []);
 
   const handleExportJSONClick = useCallback(async () => {
@@ -637,6 +733,9 @@ export const Popup: React.FC = () => {
               deltaDirection={lastDeltaDirection}
               textColor={bannerStyle.color}
             />
+            {settings.intervalScanEnabled && (
+              <span className="interval-scan-dot" title="Interval scanning active" />
+            )}
           </div>
 
           <SeverityBreakdown />
@@ -719,7 +818,7 @@ export const Popup: React.FC = () => {
               </div>
               <div className="settings-toggle">
                 <ToggleSwitch
-                  checked={showBadgeCount}
+                  checked={settings.showBadgeCount}
                   onChange={() => void handleToggleShowBadgeCount()}
                   label="Toggle show violation count on badge"
                 />
@@ -735,7 +834,7 @@ export const Popup: React.FC = () => {
               </div>
               <div className="settings-toggle">
                 <ToggleSwitch
-                  checked={autoScan}
+                  checked={settings.autoScan}
                   onChange={() => void handleToggleAutoScan()}
                   label="Toggle auto-scan on page load"
                 />
@@ -751,9 +850,63 @@ export const Popup: React.FC = () => {
               </div>
               <div className="settings-toggle">
                 <ToggleSwitch
-                  checked={persistLastScan}
+                  checked={settings.persistLastScan}
                   onChange={() => void handleTogglePersistLastScan()}
                   label="Toggle persist last scan results"
+                />
+              </div>
+            </div>
+
+            <div className="settings-row">
+              <div className="settings-info">
+                <div className="settings-label-wrapper">
+                  <span className="settings-name">Minimum severity to report</span>
+                </div>
+                <span className="settings-desc">
+                  Filter violations below chosen severity threshold
+                </span>
+              </div>
+              <div className="settings-select-container">
+                <select
+                  value={settings.minSeverity}
+                  onChange={(e) => void handleMinSeverityChange(e.target.value as MinSeverity)}
+                  className="settings-select"
+                  aria-label="Minimum severity to report"
+                >
+                  <option value="minor">Minor (all)</option>
+                  <option value="moderate">Moderate+</option>
+                  <option value="serious">Serious+</option>
+                  <option value="critical">Critical only</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="settings-row">
+              <div className="settings-info">
+                <span className="settings-name">Scan on interval</span>
+                <span className="settings-desc">
+                  Re-run axe-core automatically every N seconds on the active tab
+                </span>
+                {settings.intervalScanEnabled && (
+                  <div className="interval-input-container">
+                    <input
+                      type="text"
+                      className="interval-seconds-input"
+                      value={intervalInputVal}
+                      onChange={handleIntervalInputChange}
+                      onBlur={handleIntervalInputSave}
+                      onKeyDown={handleIntervalInputKeyDown}
+                      aria-label="Scan interval in seconds"
+                    />
+                    <span className="interval-input-suffix">seconds</span>
+                  </div>
+                )}
+              </div>
+              <div className="settings-toggle">
+                <ToggleSwitch
+                  checked={settings.intervalScanEnabled}
+                  onChange={() => void handleToggleIntervalScan()}
+                  label="Toggle scan on interval"
                 />
               </div>
             </div>
@@ -761,10 +914,11 @@ export const Popup: React.FC = () => {
             <div className="settings-reset-container">
               <button
                 type="button"
-                className="settings-reset-btn"
+                className={`settings-reset-btn${resetSuccess ? ' settings-reset-btn--success' : ''}`}
                 onClick={() => void handleResetSettings()}
+                disabled={resetSuccess}
               >
-                Reset All Settings
+                {resetSuccess ? '✓ Settings reset' : 'Reset All Settings'}
               </button>
             </div>
           </div>

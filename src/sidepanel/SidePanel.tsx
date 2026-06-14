@@ -25,7 +25,6 @@ import { AriaTreeNodeItem } from './components/AriaTreeNode';
 import { FilterBar } from './components/FilterBar';
 import { ChecklistPanel } from './components/ChecklistPanel';
 import { ComponentGroupCard, type ComponentGroup } from './components/ComponentGroupCard';
-import { FallbackGroupCard } from './components/FallbackGroupCard';
 import { getWcagVersion, getCriterionForRule } from '../shared/wcag-criteria';
 import { CHECKLIST_ITEMS } from '../shared/checklist-items';
 import { normaliseChecklistUrl } from '../shared/storage';
@@ -35,17 +34,6 @@ import { CopyMarkdownButton } from './components/CopyMarkdownButton';
 type ActiveTab = 'violations' | 'aria-tree' | 'checklist';
 type ImpactFilter = 'All' | 'Critical' | 'Serious' | 'Moderate' | 'Minor' | 'Best Practice';
 type GroupMode = 'rule' | 'component';
-type DetectionQuality = 'full' | 'fallback' | 'none';
-
-export interface FallbackGroup {
-  ruleId: string;
-  impact: string;
-  description: string;
-  helpUrl: string;
-  elementTag: string;
-  elementCount: number;
-  selectors: string[];
-}
 
 const WCAG_TAG_RE = /^wcag\d{3,4}$/;
 const IMPACT_ORDER: string[] = ['critical', 'serious', 'moderate', 'minor'];
@@ -79,11 +67,6 @@ const INTERACTIVE_ROLES = new Set([
   'textbox',
   'treeitem',
 ]);
-
-const extractElementTag = (html: string): string => {
-  const match = html.match(/^<([a-zA-Z][a-zA-Z0-9-]*)/);
-  return match?.[1]?.toLowerCase() ?? 'element';
-};
 
 const extractWcagTag = (tags: string[], ruleId?: string): string => {
   let wcagTag = 'other';
@@ -133,12 +116,6 @@ const tagToCriterionCode = (tag: string): string | null => {
   const baseTag = tag.split('::')[0] || '';
   const m = WCAG_CRITERION_RE.exec(baseTag);
   return m ? `${m[1]}.${m[2]}.${m[3]}` : null;
-};
-
-const resolveSelector = (raw: unknown): string | undefined => {
-  if (typeof raw === 'string') return raw;
-  if (Array.isArray(raw) && typeof raw[0] === 'string') return raw[0] as string;
-  return undefined;
 };
 
 const VERSION_BADGE: Record<'2.0' | '2.1' | '2.2', { bg: string; color: string; tooltip: string }> =
@@ -251,6 +228,12 @@ const InfoIcon: React.FC = () => (
   </svg>
 );
 
+const resolveSelector = (raw: unknown): string | undefined => {
+  if (typeof raw === 'string') return raw;
+  if (Array.isArray(raw) && typeof raw[0] === 'string') return raw[0] as string;
+  return undefined;
+};
+
 const isViolationIgnored = (violation: Result, ignoredMap: Record<string, string[]>): boolean => {
   const firstSelector = violation.nodes[0] ? resolveSelector(violation.nodes[0].target) : undefined;
   if (!firstSelector) return false;
@@ -271,7 +254,6 @@ export const SidePanel: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [groupMode, setGroupMode] = useState<GroupMode>('rule');
   const [liveCount, setLiveCount] = useState<number | null>(null);
-  const [elementTagFilter, setElementTagFilter] = useState<string>('all');
 
   // New tree filter and search states
   const [treeFilterMode, setTreeFilterMode] = useState<'smart' | 'issues' | 'all'>('smart');
@@ -519,7 +501,9 @@ export const SidePanel: React.FC = () => {
   }, [filteredViolations]);
 
   // Component grouping
-  const componentGroups = useMemo((): ComponentGroup[] => {
+  const componentGroups = useMemo((): ComponentGroup[] | null => {
+    if (groupMode !== 'component') return null;
+
     const map = new Map<
       string,
       {
@@ -565,86 +549,13 @@ export const SidePanel: React.FC = () => {
       }
     }
 
+    // Sort: worst impact first, then by nodeCount descending
     return Array.from(map.values()).sort((a, b) => {
-      const aUnknown = a.componentName === 'Unknown Component';
-      const bUnknown = b.componentName === 'Unknown Component';
-      if (aUnknown !== bUnknown) return aUnknown ? 1 : -1;
-
       const impactDiff = IMPACT_ORDER.indexOf(a.worstImpact) - IMPACT_ORDER.indexOf(b.worstImpact);
       if (impactDiff !== 0) return impactDiff;
       return b.nodeCount - a.nodeCount;
     });
-  }, [filteredViolations]);
-
-  const isAllUnknownComponents = useMemo(
-    () =>
-      componentGroups.length > 0 &&
-      componentGroups.every((g) => g.componentName === 'Unknown Component'),
-    [componentGroups]
-  );
-
-  const detectionQuality: DetectionQuality = useMemo(() => {
-    if (componentGroups.length === 0) return 'none';
-    if (isAllUnknownComponents) return 'fallback';
-    return 'full';
-  }, [componentGroups, isAllUnknownComponents]);
-
-  const fallbackGroups = useMemo((): FallbackGroup[] => {
-    const map = new Map<
-      string,
-      {
-        ruleId: string;
-        impact: string;
-        description: string;
-        helpUrl: string;
-        elementTag: string;
-        elementCount: number;
-        selectors: Set<string>;
-      }
-    >();
-
-    for (const violation of filteredViolations) {
-      for (const node of violation.nodes ?? []) {
-        const selector = resolveSelector(node.target);
-        if (!selector) continue;
-
-        const elementTag = extractElementTag(node.html);
-        const key = `${violation.id}::${elementTag}`;
-
-        if (!map.has(key)) {
-          map.set(key, {
-            ruleId: violation.id,
-            impact: violation.impact ?? 'minor',
-            description: violation.help,
-            helpUrl: violation.helpUrl,
-            elementTag,
-            elementCount: 0,
-            selectors: new Set<string>(),
-          });
-        }
-
-        const group = map.get(key)!;
-        group.elementCount++;
-        group.selectors.add(selector);
-      }
-    }
-
-    return Array.from(map.values())
-      .map((g) => ({
-        ruleId: g.ruleId,
-        impact: g.impact,
-        description: g.description,
-        helpUrl: g.helpUrl,
-        elementTag: g.elementTag,
-        elementCount: g.elementCount,
-        selectors: Array.from(g.selectors),
-      }))
-      .sort((a, b) => {
-        const impactDiff = IMPACT_ORDER.indexOf(a.impact) - IMPACT_ORDER.indexOf(b.impact);
-        if (impactDiff !== 0) return impactDiff;
-        return b.elementCount - a.elementCount;
-      });
-  }, [filteredViolations]);
+  }, [filteredViolations, groupMode]);
 
   const wcagTotalCount = useMemo(() => {
     return visibleViolations.filter(
@@ -696,21 +607,6 @@ export const SidePanel: React.FC = () => {
     return getFilteredTree(ariaTree, treeFilterMode);
   }, [ariaTree, treeFilterMode]);
 
-  useEffect(() => {
-    setElementTagFilter('all');
-  }, [fallbackGroups]);
-
-  const uniqueElementTags = useMemo(() => {
-    return [...new Set(fallbackGroups.map((g) => g.elementTag))];
-  }, [fallbackGroups]);
-
-  const filteredFallbackGroups = useMemo(() => {
-    if (elementTagFilter === 'all') {
-      return fallbackGroups;
-    }
-    return fallbackGroups.filter((g) => g.elementTag === elementTagFilter);
-  }, [fallbackGroups, elementTagFilter]);
-
   const handleHighlight = useCallback(async (selector: string): Promise<void> => {
     try {
       await sendToActiveTab({
@@ -719,17 +615,6 @@ export const SidePanel: React.FC = () => {
       });
     } catch (err) {
       console.error('[SidePanel] Highlight failed:', err);
-    }
-  }, []);
-
-  const handleHighlightAll = useCallback(async (selectors: string[]): Promise<void> => {
-    try {
-      await sendToActiveTab({
-        type: MessageType.HIGHLIGHT_ELEMENT,
-        payload: { selectors },
-      });
-    } catch (err) {
-      console.error('[SidePanel] Highlight all failed:', err);
     }
   }, []);
 
@@ -854,17 +739,7 @@ export const SidePanel: React.FC = () => {
               aria-pressed={groupMode === 'component'}
               type="button"
             >
-              {detectionQuality === 'full' && 'By Component'}
-              {detectionQuality === 'fallback' && (
-                <span className="detection-quality-badge detection-quality-badge--fallback">
-                  By element
-                </span>
-              )}
-              {detectionQuality === 'none' && (
-                <span className="detection-quality-badge detection-quality-badge--none">
-                  By Component N/A
-                </span>
-              )}
+              By Component
             </button>
           </div>
 
@@ -932,66 +807,22 @@ export const SidePanel: React.FC = () => {
             )}
 
             {/* Grouped violation cards — by-rule or by-component */}
-            {!isScanning && groupMode === 'component' ? (
-              isAllUnknownComponents ? (
-                <div className="component-detection-failed-view">
-                  {uniqueElementTags.length > 1 && (
-                    <div
-                      className="fallback-element-filter"
-                      role="group"
-                      aria-label="Filter by element type"
-                    >
-                      <button
-                        className={`fallback-element-pill ${elementTagFilter === 'all' ? 'active' : ''}`}
-                        onClick={() => setElementTagFilter('all')}
-                        type="button"
-                      >
-                        All ({fallbackGroups.length})
-                      </button>
-                      {uniqueElementTags.map((tag) => {
-                        const count = fallbackGroups.filter((g) => g.elementTag === tag).length;
-                        return (
-                          <button
-                            key={tag}
-                            className={`fallback-element-pill ${elementTagFilter === tag ? 'active' : ''}`}
-                            onClick={() => setElementTagFilter(tag)}
-                            type="button"
-                          >
-                            &lt;{tag}&gt; ({count})
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  <div className="fallback-group-list">
-                    {filteredFallbackGroups.map((group) => (
-                      <FallbackGroupCard
-                        key={`${group.ruleId}::${group.elementTag}`}
-                        group={group}
-                        onHighlight={handleHighlight}
-                        onHighlightAll={handleHighlightAll}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div className="component-groups">
-                  {componentGroups.length === 0 && (
-                    <p className="component-groups__empty">
-                      No component names detected. This page may not use React, Vue, or Angular, or
-                      components may be minified in production builds.
-                    </p>
-                  )}
-                  {componentGroups.map((cg) => (
-                    <ComponentGroupCard
-                      key={cg.componentName}
-                      group={cg}
-                      onHighlight={handleHighlight}
-                    />
-                  ))}
-                </div>
-              )
+            {!isScanning && groupMode === 'component' && componentGroups ? (
+              <div className="component-groups">
+                {componentGroups.length === 0 && (
+                  <p className="component-groups__empty">
+                    No component names detected. This page may not use React, Vue, or Angular, or
+                    components may be minified in production builds.
+                  </p>
+                )}
+                {componentGroups.map((cg) => (
+                  <ComponentGroupCard
+                    key={cg.componentName}
+                    group={cg}
+                    onHighlight={handleHighlight}
+                  />
+                ))}
+              </div>
             ) : (
               !isScanning &&
               [...groupedViolations.entries()].map(([tag, group]) => (
