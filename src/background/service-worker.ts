@@ -1,4 +1,6 @@
 import { runAxeScanForTab } from './axe-runner';
+import type { Result } from 'axe-core';
+import { splitViolations } from '../shared/wcag-criteria';
 import {
   MessageType,
   type Message,
@@ -83,17 +85,23 @@ const handleViolationMessage = async (
   message: Message<ViolationCountPayload>,
   sender: chrome.runtime.MessageSender
 ): Promise<void> => {
-  const count = normalizeCount(message.payload?.count);
   const tabId = sender.tab?.id;
-  console.debug(`[Service Worker] Received VIOLATION_COUNT from tab ${tabId}: ${count} violations`);
+  if (typeof tabId !== 'number' || tabId <= 0) return;
+
+  const stored = await chrome.storage.local.get(`violations_${tabId}`);
+  const storedViolations = (stored[`violations_${tabId}`] || []) as Result[];
+  const { wcag } = splitViolations(storedViolations);
+  const count = wcag.length;
+
+  console.debug(
+    `[Service Worker] Received VIOLATION_COUNT from tab ${tabId}: raw count = ${message.payload?.count}, wcag count = ${count}`
+  );
 
   let previousCount: number | null = null;
-  if (typeof tabId === 'number' && tabId > 0) {
-    const key = `violationCount_${tabId}`;
-    const result = await chrome.storage.local.get(key);
-    if (typeof result[key] === 'number') {
-      previousCount = result[key];
-    }
+  const key = `violationCount_${tabId}`;
+  const result = await chrome.storage.local.get(key);
+  if (typeof result[key] === 'number') {
+    previousCount = result[key];
   }
 
   const newCount = count;
@@ -122,7 +130,7 @@ const handleViolationMessage = async (
   // Update badge text based on delta
   const showBadgeRes = await chrome.storage.sync.get('showBadgeCount');
   const showBadge = showBadgeRes.showBadgeCount !== false;
-  const badgeScope = typeof tabId === 'number' && tabId > 0 ? { tabId } : {};
+  const badgeScope = { tabId };
 
   if (showBadge) {
     if (delta !== null) {
@@ -151,9 +159,7 @@ const handleViolationMessage = async (
     await chrome.action.setBadgeText({ text: '', ...badgeScope });
   }
 
-  if (typeof tabId === 'number' && tabId > 0) {
-    await chrome.storage.local.set({ [`violationCount_${tabId}`]: count });
-  }
+  await chrome.storage.local.set({ [`violationCount_${tabId}`]: count });
 };
 
 const handleAxeScanRequest = async (
@@ -190,8 +196,16 @@ const handleAxeScanRequest = async (
 
     const filteredViolations = violations.filter((v) => meetsThreshold(v.impact, minSeverity));
 
-    const counts = { critical: 0, serious: 0, moderate: 0, minor: 0 };
-    filteredViolations.forEach((v) => {
+    const { wcag, bp } = splitViolations(filteredViolations);
+
+    const counts = {
+      critical: 0,
+      serious: 0,
+      moderate: 0,
+      minor: 0,
+      best_practice: bp.length,
+    };
+    wcag.forEach((v) => {
       const impact = v.impact;
       if (
         impact === 'critical' ||
@@ -206,13 +220,13 @@ const handleAxeScanRequest = async (
     await chrome.storage.local.set({
       a11y_severity_counts: counts,
       [`violations_${tabId}`]: filteredViolations,
-      [`violationCount_${tabId}`]: filteredViolations.length,
+      [`violationCount_${tabId}`]: wcag.length,
     });
 
-    await updateBadge(tabId, filteredViolations.length);
+    await updateBadge(tabId, wcag.length);
 
     console.debug(
-      `[Service Worker] Axe scan complete: ${filteredViolations.length} violations found`
+      `[Service Worker] Axe scan complete: ${wcag.length} WCAG, ${bp.length} best practice violations found`
     );
     return { violations: filteredViolations };
   } catch (error) {

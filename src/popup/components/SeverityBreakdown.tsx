@@ -5,6 +5,7 @@ interface SeverityCounts {
   serious: number;
   moderate: number;
   minor: number;
+  best_practice?: number;
 }
 
 const DEFAULT_COUNTS: SeverityCounts = {
@@ -12,6 +13,7 @@ const DEFAULT_COUNTS: SeverityCounts = {
   serious: 0,
   moderate: 0,
   minor: 0,
+  best_practice: 0,
 };
 
 export const SeverityBreakdown: React.FC = () => {

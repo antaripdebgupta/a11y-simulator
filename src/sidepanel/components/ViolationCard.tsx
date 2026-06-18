@@ -109,7 +109,7 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation }) => {
   }, [violation.nodes]);
 
   const firstSelector = allSelectors[0];
-  const nodeCount = violation.nodes.length;
+  const nodeCount = useMemo(() => violation.nodes.length, [violation.nodes]);
 
   const [isIgnored, setIsIgnored] = useState(false);
 
@@ -120,7 +120,11 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation }) => {
       const ignoredMap: Record<string, string[]> =
         (stored.ignoredViolations as Record<string, string[]>) || {};
       const ignoredRules = ignoredMap[firstSelector] || [];
-      setIsIgnored(ignoredRules.includes(violation.id));
+      const ignored = ignoredRules.includes(violation.id);
+      if (ignored) {
+        console.debug('[ViolationCard] Hidden by ignore:', violation.id, firstSelector);
+      }
+      setIsIgnored(ignored);
     } catch (err) {
       console.error('[ViolationCard] Failed to load ignore status:', err);
     }
@@ -224,9 +228,9 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation }) => {
             {firstSelector.length > 48 ? `${firstSelector.slice(0, 45)}...` : firstSelector}
           </code>
           <CopyButton text={firstSelector} />
-          {nodeCount > 1 && (
-            <span className="violation-card__node-count">{nodeCount} elements affected</span>
-          )}
+          <span className="violation-card__node-count">
+            {nodeCount} element{nodeCount !== 1 ? 's' : ''} affected
+          </span>
         </div>
       )}
 

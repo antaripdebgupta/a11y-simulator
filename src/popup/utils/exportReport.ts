@@ -1,6 +1,7 @@
 import axe from 'axe-core';
 import type { Result } from 'axe-core';
 import type { EnrichedAxeNode } from '../../shared/messages';
+import { splitViolations, getCriterionForRule, getWcagVersion } from '../../shared/wcag-criteria';
 
 const getExportFilename = async (ext: string): Promise<string> => {
   let hostname = 'unknown';
@@ -144,10 +145,23 @@ export const exportAsJSON = async (violations?: Result[] | null): Promise<void> 
     },
   };
 
+  const { wcag: wcagViolations, bp: bpViolations } = splitViolations(dataToExport);
+
+  const summary = {
+    rules_failed: dataToExport.length, // total including BP
+    critical: wcagViolations.filter((v) => v.impact === 'critical').length,
+    serious: wcagViolations.filter((v) => v.impact === 'serious').length,
+    moderate: wcagViolations.filter((v) => v.impact === 'moderate').length,
+    minor: wcagViolations.filter((v) => v.impact === 'minor').length,
+    best_practice: bpViolations.length, // NEW field
+    total_nodes: dataToExport.reduce((n, v) => n + (v.nodes?.length ?? 0), 0),
+  };
+
   const jsonWrapper = {
     url: activeTabUrl || window.location.href,
     timestamp: new Date().toISOString(),
     axeVersion: axeResults.testEngine?.version ?? 'unknown',
+    summary,
     violations: sortedViolations,
   };
 
@@ -311,6 +325,7 @@ interface CompactReport {
     serious: number;
     moderate: number;
     minor: number;
+    best_practice: number;
     total_nodes: number;
   };
   violations: CompactViolation[];
@@ -346,25 +361,17 @@ export const exportAsCompact = async (
   const at = rawTimestamp.slice(0, 16).replace('T', ' ');
   const axeVersion = metadata?.axe || (metadata as any)?.axeVersion || axe.version || 'unknown';
 
-  let rules_failed = 0;
-  let critical = 0;
-  let serious = 0;
-  let moderate = 0;
-  let minor = 0;
-  let total_nodes = 0;
+  const { wcag: wcagViolations, bp: bpViolations } = splitViolations(dataToExport);
 
-  dataToExport.forEach((v) => {
-    rules_failed++;
-    const impact = v.impact;
-    if (impact === 'critical') critical++;
-    else if (impact === 'serious') serious++;
-    else if (impact === 'moderate') moderate++;
-    else if (impact === 'minor') minor++;
-
-    if (v.nodes) {
-      total_nodes += v.nodes.length;
-    }
-  });
+  const summary = {
+    rules_failed: dataToExport.length, // total including BP
+    critical: wcagViolations.filter((v) => v.impact === 'critical').length,
+    serious: wcagViolations.filter((v) => v.impact === 'serious').length,
+    moderate: wcagViolations.filter((v) => v.impact === 'moderate').length,
+    minor: wcagViolations.filter((v) => v.impact === 'minor').length,
+    best_practice: bpViolations.length, // NEW field
+    total_nodes: dataToExport.reduce((n, v) => n + (v.nodes?.length ?? 0), 0),
+  };
 
   const deriveWcag = (tags?: string[]): string => {
     if (!tags) return '';
@@ -495,15 +502,6 @@ export const exportAsCompact = async (
     };
   });
 
-  const summary = {
-    rules_failed,
-    critical,
-    serious,
-    moderate,
-    minor,
-    total_nodes,
-  };
-
   const jsonWrapper: CompactReport = {
     url,
     at,
@@ -603,45 +601,29 @@ export function exportAsMarkdown(violations: Violation[], pageUrl: string, scanT
   const minutes = String(scanTime.getMinutes()).padStart(2, '0');
   const formattedDate = `${day} ${month} ${year}, ${hours}:${minutes}`;
 
-  const critical: Violation[] = [];
-  const serious: Violation[] = [];
-  const moderate: Violation[] = [];
-  const minor: Violation[] = [];
-  const bestPractice: Violation[] = [];
+  const { wcag: wcagViolations, bp: bpViolations } = splitViolations(violations);
 
-  for (const v of violations) {
-    if (v.tags && v.tags.includes('best-practice')) {
-      bestPractice.push(v);
-    } else {
-      const imp = (v.impact || '').toLowerCase();
-      if (imp === 'critical') {
-        critical.push(v);
-      } else if (imp === 'serious') {
-        serious.push(v);
-      } else if (imp === 'moderate') {
-        moderate.push(v);
-      } else if (imp === 'minor') {
-        minor.push(v);
-      } else {
-        bestPractice.push(v);
-      }
-    }
-  }
-
-  const total = violations.length;
+  const critical = wcagViolations.filter((v) => v.impact === 'critical');
+  const serious = wcagViolations.filter((v) => v.impact === 'serious');
+  const moderate = wcagViolations.filter((v) => v.impact === 'moderate');
+  const minor = wcagViolations.filter((v) => v.impact === 'minor');
+  const bestPractice = bpViolations;
 
   let md = `## Accessibility Report\n\n`;
   md += `**Page:** ${pageUrl}\n`;
   md += `**Scanned:** ${formattedDate}\n`;
   md += `**Tool:** A11y Simulator (axe-core)\n`;
-  md += `**Total violations:** ${total} (${critical.length} critical, ${serious.length} serious, ${moderate.length} moderate, ${minor.length} minor)\n\n`;
+  md += `**Total violations:** ${wcagViolations.length} WCAG + ${bpViolations.length} best practice\n`;
+  md += `**Severity:** ${critical.length} critical, ${serious.length} serious, ${moderate.length} moderate, ${minor.length} minor\n\n`;
   md += `> Automated checks detect structural issues only.\n`;
   md += `> Manual testing is required for full coverage.\n\n`;
   md += `---\n`;
 
   const renderTable = (title: string, list: Violation[]) => {
     let tableMd = `\n### ${title} (${list.length})\n\n`;
-    tableMd += `| Rule | Description | Element | WCAG |\n`;
+    const isBp = title === 'Best Practice';
+    const lastColHeader = isBp ? 'Note' : 'WCAG';
+    tableMd += `| Rule | Description | Element | ${lastColHeader} |\n`;
     tableMd += `|------|-------------|---------|------|\n`;
     for (const v of list) {
       const ruleId = `\`${escapeHtmlInText(v.id)}\``;
@@ -661,8 +643,19 @@ export function exportAsMarkdown(violations: Violation[], pageUrl: string, scanT
         }
       }
 
-      const wcag = getWcagCriterionStr(v.tags);
-      tableMd += `| ${ruleId} | ${desc} | ${selectorStr} | ${wcag} |\n`;
+      let lastColVal = '';
+      if (isBp) {
+        const criterionCode = getCriterionForRule(v.id);
+        const hasWcagTag = v.tags && v.tags.some((t) => /^wcag\d/.test(t));
+        lastColVal =
+          hasWcagTag && criterionCode
+            ? `${getWcagVersion(criterionCode) || ''} ${criterionCode}`.trim()
+            : 'Best practice';
+      } else {
+        lastColVal = getWcagCriterionStr(v.tags);
+      }
+
+      tableMd += `| ${ruleId} | ${desc} | ${selectorStr} | ${lastColVal} |\n`;
     }
     return tableMd;
   };

@@ -249,6 +249,7 @@ describe('Export Report Utils', () => {
         serious: 1,
         moderate: 1,
         minor: 0,
+        best_practice: 0,
         total_nodes: 4,
       });
 
@@ -665,7 +666,7 @@ describe('Export Report Utils', () => {
 
     it('Zero violations: returns a valid markdown string with the summary line showing "0 violations" and no group headings', () => {
       const result = exportAsMarkdown([], 'https://example.com', new Date(2026, 4, 31, 11, 0));
-      expect(result).toContain('**Total violations:** 0 (0 critical, 0 serious, 0 moderate, 0 minor)');
+      expect(result).toContain('**Total violations:** 0 WCAG + 0 best practice');
       expect(result).not.toContain('### Critical');
       expect(result).not.toContain('### Serious');
       expect(result).not.toContain('### Moderate');

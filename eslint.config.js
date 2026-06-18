@@ -56,6 +56,8 @@ export default [
         AbortController: 'readonly',
         AbortSignal: 'readonly',
         DOMException: 'readonly',
+        HTMLTrackElement: 'readonly',
+        HTMLVideoElement: 'readonly',
       },
     },
     plugins: {
