@@ -221,6 +221,20 @@ describe('Export Report Utils', () => {
       expect(violations.find((v: any) => v.id === 'v4').wcagLevel).toBe('A');
       expect(violations.find((v: any) => v.id === 'v5').wcagLevel).toBe('best-practice');
     });
+
+    it('derives wcagLevel for promoted rules with both best-practice and wcag tags', async () => {
+      (chrome.storage.local.get as Mock).mockResolvedValue({
+        violations_123: [
+          { id: 'duplicate-id', tags: ['best-practice', 'wcag2a'] },
+        ] as any[],
+      });
+
+      await exportAsJSON();
+      const parsed = JSON.parse(blobContents[0][0]);
+      const violations = parsed.violations;
+
+      expect(violations.find((v: any) => v.id === 'duplicate-id').wcagLevel).toBe('A');
+    });
   });
 
   describe('exportAsCompact', () => {
@@ -666,7 +680,7 @@ describe('Export Report Utils', () => {
 
     it('Zero violations: returns a valid markdown string with the summary line showing "0 violations" and no group headings', () => {
       const result = exportAsMarkdown([], 'https://example.com', new Date(2026, 4, 31, 11, 0));
-      expect(result).toContain('**Total violations:** 0 WCAG + 0 best practice');
+      expect(result).toContain('**Total violations:** 0 WCAG');
       expect(result).not.toContain('### Critical');
       expect(result).not.toContain('### Serious');
       expect(result).not.toContain('### Moderate');

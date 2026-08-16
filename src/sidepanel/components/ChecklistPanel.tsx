@@ -106,8 +106,9 @@ export const ChecklistPanel: React.FC = () => {
           <div className="checklist-progress-bar" style={{ width: `${pct}%` }} />
         </div>
         <p className="checklist-disclaimer">
-          Automated scans catch ~30–40% of WCAG issues. This checklist covers what axe-core cannot
-          detect.
+          Automated scans (axe-core) catch ~30–40% of WCAG issues. Known gaps: form control contrast
+          (1.4.11), table scope attributes (1.3.1), meaningless link text (2.4.4), missing
+          autocomplete (1.3.5), and inherited background contrast errors (1.4.3).
         </p>
       </div>
 

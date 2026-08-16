@@ -15,6 +15,7 @@ import {
   MessageType,
   type Message,
   type ViolationCountPayload,
+  type ScanErrorPayload,
   type AriaTreeNode,
   type RequestAriaTreePayload,
   type EnrichedAxeNode,
@@ -260,6 +261,7 @@ export const SidePanel: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [groupMode, setGroupMode] = useState<GroupMode>('rule');
   const [liveCount, setLiveCount] = useState<number | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
 
   // New tree filter and search states
   const [treeFilterMode, setTreeFilterMode] = useState<'smart' | 'issues' | 'all'>('smart');
@@ -395,6 +397,7 @@ export const SidePanel: React.FC = () => {
   // Axe scan
   const runScan = useCallback(async (): Promise<void> => {
     setIsScanning(true);
+    setScanError(null);
     try {
       const response = await sendToActiveTab<{ violations?: Result[] }>({
         type: MessageType.REQUEST_AXE_SCAN,
@@ -408,6 +411,7 @@ export const SidePanel: React.FC = () => {
       }
     } catch (err) {
       console.error('[SidePanel] Scan failed:', err);
+      setScanError(err instanceof Error ? err.message : String(err));
     } finally {
       setIsScanning(false);
     }
@@ -420,7 +424,14 @@ export const SidePanel: React.FC = () => {
 
   useEffect(() => {
     const listener = (message: Message): void => {
-      if (message.type === MessageType.VIOLATION_COUNT) {
+      if (message.type === MessageType.SCAN_STARTED) {
+        setIsScanning(true);
+        setScanError(null);
+      } else if (message.type === MessageType.SCAN_ERROR) {
+        setIsScanning(false);
+        const payload = message.payload as ScanErrorPayload | undefined;
+        setScanError(payload?.error || 'Accessibility scan failed');
+      } else if (message.type === MessageType.VIOLATION_COUNT) {
         const payload = message.payload as ViolationCountPayload | undefined;
         if (typeof payload?.count === 'number') {
           setLiveCount(payload.count);
@@ -751,6 +762,15 @@ export const SidePanel: React.FC = () => {
             Automated checks detect ~30–40% of WCAG issues. Use with manual testing.
           </p>
         </header>
+
+        {scanError && (
+          <div className="scan-error-banner" role="alert">
+            <span>Scan Error: {scanError}</span>
+            <button type="button" className="scan-error-retry-btn" onClick={() => void runScan()}>
+              Retry
+            </button>
+          </div>
+        )}
 
         <nav className="sidepanel__tabbar" role="tablist" aria-label="Side panel sections">
           <button

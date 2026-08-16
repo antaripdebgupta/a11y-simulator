@@ -161,16 +161,49 @@ export function getCriterionForRule(ruleId: string): string | null {
   return RULE_TO_CRITERION[ruleId] ?? null;
 }
 
+export const BEST_PRACTICE_RULES = new Set([
+  'heading-order',
+  'landmark-one-main',
+  'page-has-heading-one',
+  'region',
+  'skip-link',
+  'empty-heading',
+]);
+
 export const WCAG_TAGGED_BEST_PRACTICE_IDS = new Set([
-  'heading-order', // has WCAG criterion but axe tags it best-practice
+  'aria-tree-depth',
+  'color-contrast-enhanced',
+  'target-size',
+  'contrast-checker-manual',
+  'css-animation-no-stop',
+  'color-only-meaning',
+  'language-passages',
+  'video-caption',
+  'heading-order',
 ]);
 
 export function isBestPracticeViolation(violation: Result): boolean {
-  return (
-    Array.isArray(violation.tags) &&
-    violation.tags.includes('best-practice') &&
-    !WCAG_TAGGED_BEST_PRACTICE_IDS.has(violation.id)
-  );
+  const tags = violation.tags ?? [];
+
+  // Promote any rule that has BOTH best-practice tag AND a WCAG criterion tag (e.g., wcag411)
+  const hasWcagCriterion = tags.some((t) => /^wcag\d{3,4}$/.test(t));
+  if (hasWcagCriterion) {
+    return false; // Promote to WCAG
+  }
+
+  if (WCAG_TAGGED_BEST_PRACTICE_IDS.has(violation.id)) {
+    return false;
+  }
+  if (violation.id === 'best-practice') {
+    return true;
+  }
+  if (tags.includes('best-practice')) {
+    return true;
+  }
+  if (BEST_PRACTICE_RULES.has(violation.id)) {
+    return true;
+  }
+  return false;
 }
 
 export function splitViolations(violations: Result[]) {

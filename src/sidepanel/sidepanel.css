@@ -1864,3 +1864,53 @@ body {
   padding: 0;
   text-decoration: underline;
 }
+
+.violation-card__contrast-note {
+  font-size: 10px;
+  color: #854d0e;
+  background: #fef9c3;
+  border-radius: 4px;
+  padding: 4px 8px;
+  margin-top: 4px;
+  line-height: 1.5;
+}
+
+.violation-card__axe-note {
+  font-size: 10px;
+  color: #1e40af;
+  background: #eff6ff;
+  border-radius: 4px;
+  padding: 3px 8px;
+  margin-top: 3px;
+  line-height: 1.5;
+}
+
+.scan-error-banner {
+  flex-shrink: 0;
+  padding: 8px 12px;
+  background: #fee2e2;
+  border-bottom: 1px solid #fca5a5;
+  font-size: 11px;
+  font-weight: 500;
+  color: #991b1b;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.scan-error-retry-btn {
+  padding: 3px 8px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #ffffff;
+  background: #dc2626;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.scan-error-retry-btn:hover {
+  background: #b91c1c;
+}

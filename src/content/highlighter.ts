@@ -24,6 +24,7 @@ const createOverlay = (): HTMLDivElement => {
   const overlay = document.createElement('div');
   overlay.setAttribute('aria-hidden', 'true');
   overlay.setAttribute('data-a11y-overlay', 'true');
+  overlay.setAttribute('data-a11y-simulator', 'true');
   overlay.style.cssText = [
     'position:absolute',
     'background:rgba(220,38,38,0.18)',

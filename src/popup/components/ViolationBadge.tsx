@@ -55,13 +55,16 @@ export const ViolationBadge: React.FC<ViolationBadgeProps> = ({
       >
         {count}
       </span>
-      {deltaDirection === 'up' && typeof previousCount === 'number' && (
+      <span className="violation-label">WCAG violations on this page</span>
+      {deltaDirection === 'up' && typeof previousCount === 'number' && count > 0 && delta > 0 && (
         <span className="delta-chip delta-up">↑{delta} since last scan</span>
       )}
-      {deltaDirection === 'down' && typeof previousCount === 'number' && (
-        <span className="delta-chip delta-down">↓{Math.abs(delta)} since last scan</span>
-      )}
-      <span className="violation-label">WCAG violations on this page</span>
+      {deltaDirection === 'down' &&
+        typeof previousCount === 'number' &&
+        count > 0 &&
+        Math.abs(delta) > 0 && (
+          <span className="delta-chip delta-down">↓{Math.abs(delta)} since last scan</span>
+        )}
     </div>
   );
 };

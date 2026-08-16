@@ -3,6 +3,7 @@ import {
   MessageType,
   type Message,
   type ViolationCountPayload,
+  type ScanErrorPayload,
   type ColourBlindMode,
   type SetColourBlindModePayload,
 } from '../shared/messages';
@@ -346,8 +347,9 @@ export const Popup: React.FC = () => {
     setIntervalInputVal(String(settings.intervalScanSeconds));
   }, [settings.intervalScanSeconds]);
 
-  // Export dropdown state
   const [exportDropdownOpen, setExportDropdownOpen] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [isScanning, setIsScanning] = useState(false);
 
   useEffect(() => {
     const init = async (): Promise<void> => {
@@ -445,7 +447,16 @@ export const Popup: React.FC = () => {
     void init();
 
     const handleMessage = (message: Message): void => {
-      if (message.type === MessageType.VIOLATION_COUNT) {
+      if (message.type === MessageType.SCAN_STARTED) {
+        setIsScanning(true);
+        setScanError(null);
+      } else if (message.type === MessageType.SCAN_ERROR) {
+        setIsScanning(false);
+        const payload = message.payload as ScanErrorPayload | undefined;
+        setScanError(payload?.error || 'Accessibility scan failed');
+      } else if (message.type === MessageType.VIOLATION_COUNT) {
+        setIsScanning(false);
+        setScanError(null);
         const payload = message.payload as ViolationCountPayload | undefined;
         if (typeof payload?.count === 'number' && Number.isFinite(payload.count)) {
           setViolationCount(Math.max(0, Math.trunc(payload.count)));
@@ -730,7 +741,11 @@ export const Popup: React.FC = () => {
             <ViolationBadge
               count={violationCount}
               previousCount={previousViolationCount}
-              deltaDirection={lastDeltaDirection}
+              deltaDirection={
+                lastDeltaDirection === 'up' || lastDeltaDirection === 'down'
+                  ? lastDeltaDirection
+                  : null
+              }
               textColor={bannerStyle.color}
             />
             {settings.intervalScanEnabled && (
@@ -740,16 +755,25 @@ export const Popup: React.FC = () => {
 
           <SeverityBreakdown />
 
-          <section className="features-section" aria-label="Accessibility feature toggles">
+          <section className="features-section" aria-labelledby="features-section-title">
+            <h2 id="features-section-title" className="sr-only">
+              Accessibility Features
+            </h2>
             {FEATURES.map((feature) => {
               const isOn = featureState[feature.key];
+              const nameId = `feature-name-${feature.key}`;
+              const descId = `feature-desc-${feature.key}`;
               return (
                 <div key={feature.key} className="feature-row">
                   <div className="feature-info">
                     <feature.Icon />
                     <div className="feature-text">
-                      <span className="feature-name">{feature.name}</span>
-                      <span className="feature-desc toggle-description">{feature.description}</span>
+                      <span id={nameId} className="feature-name">
+                        {feature.name}
+                      </span>
+                      <span id={descId} className="feature-desc toggle-description">
+                        {feature.description}
+                      </span>
                     </div>
                   </div>
                   <div className="feature-toggle">
@@ -757,6 +781,7 @@ export const Popup: React.FC = () => {
                       checked={isOn}
                       onChange={() => void handleToggle(feature, isOn)}
                       label={`Toggle ${feature.name}`}
+                      describedBy={descId}
                     />
                   </div>
                 </div>
@@ -764,12 +789,33 @@ export const Popup: React.FC = () => {
             })}
           </section>
 
-          <div className="colour-blind-section">
+          <section className="colour-blind-section" aria-labelledby="colour-blind-section-title">
+            <h2 id="colour-blind-section-title" className="sr-only">
+              Colour Blindness Simulation
+            </h2>
             <ColourBlindPicker
               value={featureState.colourBlindMode}
               onChange={(mode) => void handleColourBlindChange(mode)}
             />
-          </div>
+          </section>
+
+          {scanError && (
+            <div className="scan-error-banner" role="alert">
+              <span>{scanError}</span>
+              <button
+                type="button"
+                className="scan-error-retry-btn"
+                disabled={isScanning}
+                onClick={() => {
+                  setScanError(null);
+                  setIsScanning(true);
+                  void tryTabMessage({ type: MessageType.TOGGLE_AXE, payload: { enabled: true } });
+                }}
+              >
+                {isScanning ? 'Scanning…' : 'Retry Scan'}
+              </button>
+            </div>
+          )}
 
           {contentScriptMissing && (
             <div className="reload-warning" role="alert">
@@ -778,7 +824,7 @@ export const Popup: React.FC = () => {
           )}
         </>
       ) : view === 'contrast' ? (
-        <section className="settings-panel" role="region" aria-label="Colour Contrast Checker">
+        <section className="settings-panel" role="region" aria-labelledby="contrast-checker-title">
           <div className="settings-header">
             <button
               type="button"
@@ -788,14 +834,16 @@ export const Popup: React.FC = () => {
             >
               <BackIcon />
             </button>
-            <h2 className="settings-title">Contrast Checker</h2>
+            <h2 id="contrast-checker-title" className="settings-title">
+              Contrast Checker
+            </h2>
           </div>
           <div style={{ padding: '10px 14px 14px' }}>
             <ContrastChecker />
           </div>
         </section>
       ) : (
-        <section className="settings-panel" role="region" aria-label="Settings">
+        <section className="settings-panel" role="region" aria-labelledby="settings-title">
           <div className="settings-header">
             <button
               type="button"
@@ -805,7 +853,9 @@ export const Popup: React.FC = () => {
             >
               <BackIcon />
             </button>
-            <h2 className="settings-title">Extension Settings</h2>
+            <h2 id="settings-title" className="settings-title">
+              Extension Settings
+            </h2>
           </div>
 
           <div className="settings-list">

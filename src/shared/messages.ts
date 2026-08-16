@@ -18,6 +18,13 @@ export enum MessageType {
   REQUEST_ARIA_TREE = 'REQUEST_ARIA_TREE',
   REQUEST_READING_ORDER_STATS = 'REQUEST_READING_ORDER_STATS',
   RESET_ALL_FEATURES = 'RESET_ALL_FEATURES',
+  SCAN_ERROR = 'SCAN_ERROR',
+  SCAN_STARTED = 'SCAN_STARTED',
+}
+
+export interface ScanErrorPayload {
+  error: string;
+  details?: string;
 }
 
 export interface Message<T = unknown> {

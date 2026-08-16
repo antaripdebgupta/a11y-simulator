@@ -95,7 +95,7 @@ const getAccessibleName = (element: Element): string => {
   return '';
 };
 
-const getCssPath = (element: Element): string => {
+export const getCssPath = (element: Element): string => {
   if (element.id) {
     // Sanitise id to a valid CSS selector fragment.
     try {

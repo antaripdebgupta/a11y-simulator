@@ -10,11 +10,8 @@ describe('Content Axe Runner', () => {
 
     await requestAxeScanForCurrentTab();
 
-    expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
-    const [msg] = (chrome.runtime.sendMessage as Mock).mock.calls[0] as [
-      { type: string; payload?: unknown },
-    ];
-    expect(msg.type).toBe('REQUEST_AXE_SCAN');
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({ type: 'SCAN_STARTED' });
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({ type: 'REQUEST_AXE_SCAN' });
   });
 
   // Test 2.2 — returns violations array from response

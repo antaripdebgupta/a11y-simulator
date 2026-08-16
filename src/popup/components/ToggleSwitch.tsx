@@ -4,9 +4,15 @@ interface ToggleSwitchProps {
   checked: boolean;
   onChange: () => void;
   label: string;
+  describedBy?: string;
 }
 
-export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({ checked, onChange, label }) => {
+export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
+  checked,
+  onChange,
+  label,
+  describedBy,
+}) => {
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLButtonElement>) => {
       // space and enter both activate a switch per ARIA authoring guide
@@ -24,6 +30,7 @@ export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({ checked, onChange, l
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      aria-describedby={describedBy}
       className="toggle-switch"
       onClick={onChange}
       onKeyDown={handleKeyDown}

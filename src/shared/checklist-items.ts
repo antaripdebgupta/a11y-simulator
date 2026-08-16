@@ -88,6 +88,16 @@ export const CHECKLIST_ITEMS: readonly ChecklistItem[] = [
       'Tab through all interactive elements — you must be able to leave every component with Tab or Escape.',
     axeCanCatch: false,
   },
+  {
+    id: 'link-descriptive-text',
+    category: 'focus',
+    wcag: '2.4.4',
+    level: 'A',
+    label: 'Links use descriptive text — no "click here" or "read more"',
+    description:
+      'Read every link on the page. Text like "click here", "read more", "learn more", or "here" fails WCAG 2.4.4. axe only catches empty links, not meaningless ones.',
+    axeCanCatch: false,
+  },
 
   // FORMS (6 items)
   {
@@ -148,6 +158,26 @@ export const CHECKLIST_ITEMS: readonly ChecklistItem[] = [
     label: 'Session timeout warning gives at least 20 seconds to extend',
     description:
       'If the page has a session timeout, it must warn the user before expiry and allow them to extend.',
+    axeCanCatch: false,
+  },
+  {
+    id: 'form-control-contrast',
+    category: 'forms',
+    wcag: '1.4.11',
+    level: 'AA',
+    label: 'Form control boundaries meet 3:1 contrast ratio',
+    description:
+      'Inspect input borders, checkbox outlines, radio buttons, and focus rings — each must have at least 3:1 contrast against adjacent colours. axe-core does not check this automatically.',
+    axeCanCatch: false,
+  },
+  {
+    id: 'label-for-id-match',
+    category: 'forms',
+    wcag: '1.3.1',
+    level: 'A',
+    label: 'label for= attribute matches a real input id',
+    description:
+      'For every <label for="X">, verify an input with id="X" actually exists on the page. A mismatch silently breaks screen reader label association. axe only catches this when no other labelling method exists.',
     axeCanCatch: false,
   },
 
@@ -322,6 +352,16 @@ export const CHECKLIST_ITEMS: readonly ChecklistItem[] = [
     label: 'Reading order makes sense without CSS',
     description:
       'Use the Reading Order toggle — DOM sequence must convey the same meaning as the visual layout.',
+    axeCanCatch: false,
+  },
+  {
+    id: 'table-th-scope',
+    category: 'structure',
+    wcag: '1.3.1',
+    level: 'A',
+    label: 'Table <th> elements have scope="col" or scope="row"',
+    description:
+      'Inspect every data table — <th> elements must have a scope attribute. axe validates scope values but does not flag missing scope. Check manually in DevTools.',
     axeCanCatch: false,
   },
 

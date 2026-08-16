@@ -1,5 +1,6 @@
 import type { Result } from 'axe-core';
 import axeCoreFileUrl from 'axe-core/axe.min.js?url';
+import { countWcagViolationsBySeverity } from '../shared/violation-utils';
 
 const WCAG_TAGS = [
   'wcag2a',
@@ -208,11 +209,25 @@ export const runAxeScanForTab = async (tabId: number): Promise<Result[]> => {
                   }
                 ) => Promise<{ violations?: unknown[] }>;
               }
-            ).run(document, {
-              runOnly: { type: 'tag', values: [...tags] },
-              rules,
-              preload: false,
-            });
+            ).run(
+              {
+                include: ['html'],
+                exclude: [
+                  '[data-a11y-simulator]',
+                  '[data-a11y-overlay]',
+                  '.a11y-reading-order-overlay',
+                  '.a11y-tab-order-badge',
+                  '#a11y-sr-root',
+                  '#a11y-filter-svg',
+                  '#a11y-highlighter-style',
+                ],
+              },
+              {
+                runOnly: { type: 'tag', values: [...tags] },
+                rules,
+                preload: false,
+              }
+            );
             violations = Array.isArray(results.violations) ? results.violations : [];
 
             const SCRIPT_RANGES: Array<{
@@ -230,7 +245,14 @@ export const runAxeScanForTab = async (tabId: number): Promise<Result[]> => {
               { name: 'Thai', lang: 'th', test: (s) => /[\u0E00-\u0E7F]/.test(s) },
             ];
 
-            const videoNodes = Array.from(document.querySelectorAll('video'));
+            const isSimEl = (el: Element): boolean =>
+              el.closest(
+                '[data-a11y-simulator], [data-a11y-overlay], .a11y-reading-order-overlay, .a11y-tab-order-badge, #a11y-sr-root, #a11y-filter-svg'
+              ) !== null;
+
+            const videoNodes = Array.from(document.querySelectorAll('video')).filter(
+              (v) => !isSimEl(v)
+            );
             const syntheticVideoViolations: unknown[] = [];
             videoNodes.forEach((video) => {
               const hasCaptionTrack = Array.from(video.querySelectorAll('track')).some(
@@ -304,7 +326,7 @@ export const runAxeScanForTab = async (tabId: number): Promise<Result[]> => {
               document.querySelectorAll(
                 'p, li, td, th, dt, dd, blockquote, figcaption, em, span, div'
               )
-            );
+            ).filter((el) => !isSimEl(el));
             allTextEls.forEach((el) => {
               const text = (el as HTMLElement).innerText?.trim() || '';
               if (text.length < 10) return;
@@ -347,6 +369,7 @@ export const runAxeScanForTab = async (tabId: number): Promise<Result[]> => {
 
             const blinkViolationNodes: unknown[] = [];
             document.querySelectorAll('*').forEach((el) => {
+              if (isSimEl(el)) return;
               const style = window.getComputedStyle(el as HTMLElement);
               const animName = style.animationName || '';
               const animDuration = parseFloat(style.animationDuration || '0');
@@ -391,6 +414,7 @@ export const runAxeScanForTab = async (tabId: number): Promise<Result[]> => {
 
             const colorOnlyNodes: unknown[] = [];
             document.querySelectorAll('td[style*="color"], span[style*="color"]').forEach((el) => {
+              if (isSimEl(el)) return;
               const htmlEl = el as HTMLElement;
               const text = htmlEl.innerText?.trim() || '';
               const parent = htmlEl.parentElement;
@@ -447,25 +471,20 @@ export const runAxeScanForTab = async (tabId: number): Promise<Result[]> => {
     console.debug(`[Axe Runner] Returning ${violations.length} violations`);
     logViolationRules(violations);
 
-    // Compute severity breakdown counts
-    const counts = { critical: 0, serious: 0, moderate: 0, minor: 0 };
-    violations.forEach((v) => {
-      const impact = v.impact;
-      if (
-        impact === 'critical' ||
-        impact === 'serious' ||
-        impact === 'moderate' ||
-        impact === 'minor'
-      ) {
-        counts[impact]++;
-      }
-    });
+    // Compute severity breakdown counts using node totals
+    const severityCounts = countWcagViolationsBySeverity(violations);
+    const counts = {
+      critical: severityCounts.critical,
+      serious: severityCounts.serious,
+      moderate: severityCounts.moderate,
+      minor: severityCounts.minor,
+    };
 
     try {
       await chrome.storage.local.set({
         a11y_severity_counts: counts,
         [`violations_${tabId}`]: violations,
-        [`violationCount_${tabId}`]: violations.length,
+        [`violationCount_${tabId}`]: severityCounts.total,
       });
     } catch (err) {
       console.error('[Axe Runner] Failed to save scan results/counts to storage:', err);

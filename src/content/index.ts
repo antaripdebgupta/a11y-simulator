@@ -165,10 +165,73 @@ const scheduleRescan = (): void => {
   }, RESCAN_DEBOUNCE_MS);
 };
 
+// All extension-injected elements use this prefix on their id attribute
+const EXTENSION_ELEMENT_PREFIXES = [
+  'a11y-inspector-', // tab order, colour blind
+  'a11y-reading-order', // reading order overlay
+  'a11y-highlight-', // highlight overlay
+  'a11y-focus-', // focus indicators style element
+  'a11y-simulator-', // any future extension elements
+] as const;
+
+function isExtensionNode(node: Node): boolean {
+  try {
+    if (!(node instanceof Element)) return false;
+    const id = typeof node.id === 'string' ? node.id : '';
+    const rawCls = node.getAttribute('class') || node.className || '';
+    const cls = typeof rawCls === 'string' ? rawCls : String(rawCls);
+
+    const hasMatchingPrefix = EXTENSION_ELEMENT_PREFIXES.some(
+      (p) => id.startsWith(p) || (cls && cls.includes(p))
+    );
+
+    if (hasMatchingPrefix) return true;
+
+    if (
+      node.hasAttribute('data-a11y-reading-tracked') ||
+      node.hasAttribute('data-a11y-focus-tracked') ||
+      node.hasAttribute('data-a11y-order-mismatch') ||
+      node.hasAttribute('data-a11y-simulator') ||
+      node.hasAttribute('data-a11y-overlay')
+    ) {
+      return true;
+    }
+
+    if (
+      node.getAttribute('aria-hidden') === 'true' &&
+      EXTENSION_ELEMENT_PREFIXES.some((p) => id.startsWith(p))
+    ) {
+      return true;
+    }
+
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+let suppressRescan = false;
+let suppressTimeout: ReturnType<typeof setTimeout> | undefined;
+
+export function pauseRescan(durationMs = 500): void {
+  suppressRescan = true;
+  if (suppressTimeout) clearTimeout(suppressTimeout);
+  suppressTimeout = setTimeout(() => {
+    suppressRescan = false;
+  }, durationMs);
+}
+
 const shouldTriggerRescan = (mutations: MutationRecord[]): boolean => {
+  if (suppressRescan) return false;
+
   for (const mutation of mutations) {
     if (mutation.type === 'childList') {
-      if (mutation.addedNodes.length > 0 || mutation.removedNodes.length > 0) {
+      // Check added nodes — ignore extension-injected elements
+      const realAddedNodes = [...mutation.addedNodes].filter((n) => !isExtensionNode(n as Node));
+      const realRemovedNodes = [...mutation.removedNodes].filter(
+        (n) => !isExtensionNode(n as Node)
+      );
+      if (realAddedNodes.length > 0 || realRemovedNodes.length > 0) {
         return true;
       }
       continue;
@@ -176,11 +239,16 @@ const shouldTriggerRescan = (mutations: MutationRecord[]): boolean => {
 
     if (mutation.type === 'attributes') {
       const attributeName = mutation.attributeName;
-      if (!attributeName) {
-        continue;
-      }
+      if (!attributeName) continue;
+
+      // Ignore extension's own data attributes
+      if (attributeName.startsWith('data-a11y-')) continue;
 
       if (attributeName === 'role' || attributeName.startsWith('aria-')) {
+        // Ignore aria-hidden added by extension overlays
+        if (mutation.target instanceof Element && isExtensionNode(mutation.target)) {
+          continue;
+        }
         return true;
       }
     }
@@ -215,7 +283,7 @@ const handleMessage = (
   message: Message,
   _sender: chrome.runtime.MessageSender,
   sendResponse: (response?: unknown) => void
-): void => {
+): boolean | void => {
   if (message.type === MessageType.RESET_ALL_FEATURES) {
     clearTabOrder();
     destroyScreenReader();
@@ -232,6 +300,7 @@ const handleMessage = (
 
   if (message.type === MessageType.TOGGLE_TAB_ORDER) {
     const payload = message.payload as ToggleTabOrderPayload;
+    pauseRescan(600);
 
     if (payload.enabled) {
       renderTabOrder();
@@ -247,6 +316,7 @@ const handleMessage = (
 
   if (message.type === MessageType.TOGGLE_SCREEN_READER) {
     const payload = message.payload as ToggleScreenReaderPayload;
+    pauseRescan(600);
 
     if (payload.enabled) {
       initScreenReader();
@@ -262,6 +332,7 @@ const handleMessage = (
 
   if (message.type === MessageType.SET_COLOUR_BLIND_MODE) {
     const payload = message.payload as SetColourBlindModePayload;
+    pauseRescan(600);
 
     applyColourBlindFilter(payload.mode);
     void setInStorage('colourBlindMode', payload.mode, 'sync');
@@ -272,6 +343,7 @@ const handleMessage = (
 
   if (message.type === MessageType.TOGGLE_KEYBOARD_ONLY) {
     const payload = message.payload as ToggleKeyboardOnlyPayload;
+    pauseRescan(600);
 
     if (payload.enabled) {
       enableKeyboardOnly();
@@ -287,6 +359,7 @@ const handleMessage = (
 
   if (message.type === MessageType.TOGGLE_FOCUS_INDICATORS) {
     const payload = message.payload as ToggleFocusIndicatorsPayload;
+    pauseRescan(600);
 
     if (payload.enabled) {
       enableFocusIndicators();
@@ -302,6 +375,7 @@ const handleMessage = (
 
   if (message.type === MessageType.TOGGLE_READING_ORDER) {
     const payload = message.payload as ToggleReadingOrderPayload;
+    pauseRescan(600);
 
     if (payload.enabled) {
       readingOrderOverlay.enable();
@@ -327,7 +401,7 @@ const handleMessage = (
     void requestAxeScanForCurrentTab().then((violations) => {
       sendResponse({ violations });
     });
-    return;
+    return true;
   }
 
   if (message.type === 'RUN_SCAN') {

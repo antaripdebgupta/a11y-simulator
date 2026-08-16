@@ -89,6 +89,12 @@ const CopyButton: React.FC<{ text: string }> = ({ text }) => {
   );
 };
 
+const AXE_LIMITATION_RULES: Record<string, string> = {
+  'color-contrast': 'axe may miss elements with inherited/layered backgrounds',
+  'link-name': 'axe catches empty links only — meaningless text (click here) requires manual check',
+  label: 'axe may pass inputs with placeholder text even when label association is broken',
+};
+
 export const ViolationCard: React.FC<ViolationCardProps> = ({ violation }) => {
   const impact = violation.impact ?? 'minor';
   const impactStyle: ImpactStyle = IMPACT_STYLES[impact] ?? FALLBACK_IMPACT_STYLE;
@@ -232,6 +238,19 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation }) => {
             {nodeCount} element{nodeCount !== 1 ? 's' : ''} affected
           </span>
         </div>
+      )}
+
+      {(violation.id === 'color-contrast' || violation.id === 'color-contrast-enhanced') && (
+        <p className="violation-card__contrast-note">
+          ⚠ Background colour inheritance may cause underreporting. Elements with CSS-layered or
+          gradient backgrounds may be missed. Verify manually with a contrast checker.
+        </p>
+      )}
+
+      {AXE_LIMITATION_RULES[violation.id] && (
+        <p className="violation-card__axe-note">
+          ℹ axe limitation: {AXE_LIMITATION_RULES[violation.id]}
+        </p>
       )}
 
       <footer className="violation-card__footer">

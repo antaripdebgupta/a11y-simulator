@@ -1,7 +1,8 @@
 import axe from 'axe-core';
 import type { Result } from 'axe-core';
 import type { EnrichedAxeNode } from '../../shared/messages';
-import { splitViolations, getCriterionForRule, getWcagVersion } from '../../shared/wcag-criteria';
+import { getCriterionForRule, getWcagVersion } from '../../shared/wcag-criteria';
+import { splitViolations, computeSeverityCounts } from '../../shared/violation-utils';
 
 const getExportFilename = async (ext: string): Promise<string> => {
   let hostname = 'unknown';
@@ -61,10 +62,11 @@ function extractContrastData(node: any, violationId: string) {
 
 const getWcagLevel = (tags?: string[]): string => {
   if (!tags) return 'best-practice';
-  if (tags.includes('wcag2aaa')) return 'AAA';
   if (tags.includes('wcag22aa')) return 'WCAG 2.2 AA';
+  if (tags.includes('wcag2aaa')) return 'AAA';
   if (tags.includes('wcag2aa')) return 'AA';
   if (tags.includes('wcag2a')) return 'A';
+  if (tags.includes('best-practice')) return 'best-practice';
   return 'best-practice';
 };
 
@@ -145,15 +147,15 @@ export const exportAsJSON = async (violations?: Result[] | null): Promise<void> 
     },
   };
 
-  const { wcag: wcagViolations, bp: bpViolations } = splitViolations(dataToExport);
+  const { wcag, bp: bestPractice } = splitViolations(dataToExport);
 
   const summary = {
-    rules_failed: dataToExport.length, // total including BP
-    critical: wcagViolations.filter((v) => v.impact === 'critical').length,
-    serious: wcagViolations.filter((v) => v.impact === 'serious').length,
-    moderate: wcagViolations.filter((v) => v.impact === 'moderate').length,
-    minor: wcagViolations.filter((v) => v.impact === 'minor').length,
-    best_practice: bpViolations.length, // NEW field
+    rules_failed: dataToExport.length,
+    critical: wcag.filter((v) => v.impact === 'critical').length,
+    serious: wcag.filter((v) => v.impact === 'serious').length,
+    moderate: wcag.filter((v) => v.impact === 'moderate').length,
+    minor: wcag.filter((v) => v.impact === 'minor').length,
+    best_practice: bestPractice.length,
     total_nodes: dataToExport.reduce((n, v) => n + (v.nodes?.length ?? 0), 0),
   };
 
@@ -361,15 +363,15 @@ export const exportAsCompact = async (
   const at = rawTimestamp.slice(0, 16).replace('T', ' ');
   const axeVersion = metadata?.axe || (metadata as any)?.axeVersion || axe.version || 'unknown';
 
-  const { wcag: wcagViolations, bp: bpViolations } = splitViolations(dataToExport);
+  const { wcag, bp: bestPractice } = splitViolations(dataToExport);
 
   const summary = {
     rules_failed: dataToExport.length, // total including BP
-    critical: wcagViolations.filter((v) => v.impact === 'critical').length,
-    serious: wcagViolations.filter((v) => v.impact === 'serious').length,
-    moderate: wcagViolations.filter((v) => v.impact === 'moderate').length,
-    minor: wcagViolations.filter((v) => v.impact === 'minor').length,
-    best_practice: bpViolations.length, // NEW field
+    critical: wcag.filter((v) => v.impact === 'critical').length,
+    serious: wcag.filter((v) => v.impact === 'serious').length,
+    moderate: wcag.filter((v) => v.impact === 'moderate').length,
+    minor: wcag.filter((v) => v.impact === 'minor').length,
+    best_practice: bestPractice.length,
     total_nodes: dataToExport.reduce((n, v) => n + (v.nodes?.length ?? 0), 0),
   };
 
@@ -601,20 +603,31 @@ export function exportAsMarkdown(violations: Violation[], pageUrl: string, scanT
   const minutes = String(scanTime.getMinutes()).padStart(2, '0');
   const formattedDate = `${day} ${month} ${year}, ${hours}:${minutes}`;
 
-  const { wcag: wcagViolations, bp: bpViolations } = splitViolations(violations);
+  const { wcag, bp: bestPractice } = splitViolations(violations);
+  const counts = computeSeverityCounts(wcag);
+  const wcagRuleCount = wcag.length;
+  const bpCount = bestPractice.length;
 
-  const critical = wcagViolations.filter((v) => v.impact === 'critical');
-  const serious = wcagViolations.filter((v) => v.impact === 'serious');
-  const moderate = wcagViolations.filter((v) => v.impact === 'moderate');
-  const minor = wcagViolations.filter((v) => v.impact === 'minor');
-  const bestPractice = bpViolations;
+  const critical = wcag.filter((v) => v.impact === 'critical');
+  const serious = wcag.filter((v) => v.impact === 'serious');
+  const moderate = wcag.filter((v) => v.impact === 'moderate');
+  const minor = wcag.filter((v) => v.impact === 'minor');
+
+  const totalLine =
+    bpCount > 0
+      ? `**Total violations:** ${wcagRuleCount} WCAG + ${bpCount} best practice`
+      : `**Total violations:** ${wcagRuleCount} WCAG`;
+
+  const severityLine =
+    `**Severity:** ${counts.critical} critical, ${counts.serious} serious, ` +
+    `${counts.moderate} moderate, ${counts.minor} minor`;
 
   let md = `## Accessibility Report\n\n`;
   md += `**Page:** ${pageUrl}\n`;
   md += `**Scanned:** ${formattedDate}\n`;
   md += `**Tool:** A11y Simulator (axe-core)\n`;
-  md += `**Total violations:** ${wcagViolations.length} WCAG + ${bpViolations.length} best practice\n`;
-  md += `**Severity:** ${critical.length} critical, ${serious.length} serious, ${moderate.length} moderate, ${minor.length} minor\n\n`;
+  md += `${totalLine}\n`;
+  md += `${severityLine}\n\n`;
   md += `> Automated checks detect structural issues only.\n`;
   md += `> Manual testing is required for full coverage.\n\n`;
   md += `---\n`;
