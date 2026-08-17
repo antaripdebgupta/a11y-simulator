@@ -66,6 +66,7 @@ const getWcagLevel = (tags?: string[]): string => {
   if (tags.includes('wcag2aaa')) return 'AAA';
   if (tags.includes('wcag2aa')) return 'AA';
   if (tags.includes('wcag2a')) return 'A';
+  if (tags.some((t) => /^wcag\d{3,4}$/.test(t))) return 'WCAG';
   if (tags.includes('best-practice')) return 'best-practice';
   return 'best-practice';
 };

@@ -1,7 +1,43 @@
-import type { Result } from 'axe-core';
+import type { Result, NodeResult } from 'axe-core';
 import { isBestPracticeViolation, splitViolations } from './wcag-criteria';
 
 export { splitViolations };
+
+export function buildSyntheticViolation(params: {
+  id: string;
+  impact: 'critical' | 'serious' | 'moderate' | 'minor';
+  wcagCriterion: string;
+  wcagLevel: string;
+  description: string;
+  help: string;
+  helpUrl: string;
+  nodes: Array<{
+    selector: string;
+    html: string;
+    fix: string;
+  }>;
+}): Result {
+  return {
+    id: params.id,
+    impact: params.impact,
+    tags: [params.wcagLevel, params.wcagCriterion, 'cat.a11y-simulator'],
+    description: params.description,
+    help: params.help,
+    helpUrl: params.helpUrl,
+    nodes: params.nodes.map((n) => ({
+      html: n.html.slice(0, 150),
+      target: [n.selector],
+      failureSummary: `Fix: ${n.fix}`,
+      impact: params.impact,
+      any: [],
+      all: [],
+      none: [],
+      componentName: null,
+      componentFramework: null,
+      componentFile: null,
+    })) as unknown as NodeResult[],
+  } as Result;
+}
 
 export function isBestPractice(v: Result): boolean {
   return isBestPracticeViolation(v);

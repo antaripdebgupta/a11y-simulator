@@ -26,7 +26,7 @@ export const CHECKLIST_ITEMS: readonly ChecklistItem[] = [
     level: 'AA',
     label: 'Visible focus indicator on every element',
     description:
-      'Tab through the page — every focused element must have a visible outline or style change.',
+      'Tab through the page. The extension auto-detects global outline:none CSS — verify custom focus styles are also visible on all interactive elements.',
     axeCanCatch: false,
   },
   {

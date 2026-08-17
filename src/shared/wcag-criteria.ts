@@ -162,7 +162,6 @@ export function getCriterionForRule(ruleId: string): string | null {
 }
 
 export const BEST_PRACTICE_RULES = new Set([
-  'heading-order',
   'landmark-one-main',
   'page-has-heading-one',
   'region',

@@ -93,7 +93,20 @@ const AXE_LIMITATION_RULES: Record<string, string> = {
   'color-contrast': 'axe may miss elements with inherited/layered backgrounds',
   'link-name': 'axe catches empty links only — meaningless text (click here) requires manual check',
   label: 'axe may pass inputs with placeholder text even when label association is broken',
+  'label-for-id-mismatch': 'axe only catches this when no other labelling method exists',
+  'svg-img-alt': 'axe misses inline SVGs that are not inside a button or link it already flags',
+  'placeholder-label-only': 'axe passes inputs that have a placeholder but no visible label',
+  'role-button-keyboard': 'axe misses div[role="button"] without tabindex="0"',
+  'focus-style-removed': 'axe cannot reliably detect missing focus styles at scale',
 };
+
+const CUSTOM_RULE_IDS = new Set([
+  'label-for-id-mismatch',
+  'svg-img-alt',
+  'placeholder-label-only',
+  'role-button-keyboard',
+  'focus-style-removed',
+]);
 
 export const ViolationCard: React.FC<ViolationCardProps> = ({ violation }) => {
   const impact = violation.impact ?? 'minor';
@@ -223,6 +236,9 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation }) => {
           </span>
         )}
         <code className="violation-card__id">{violation.id}</code>
+        {CUSTOM_RULE_IDS.has(violation.id) && (
+          <span className="violation-card__custom-badge">Custom rule</span>
+        )}
       </header>
 
       <p className="violation-card__help">{violation.help}</p>

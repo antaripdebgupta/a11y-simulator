@@ -51,5 +51,23 @@ describe('Shared Violation Utilities', () => {
       expect(bp.map(v => v.id)).toContain('tabindex');
       expect(bp.map(v => v.id)).not.toContain('duplicate-id');
     });
+
+    it('heading-order goes to WCAG bucket (not Best Practice) because it has wcag246 tag', () => {
+      // axe emits heading-order with tags ['best-practice', 'cat.semantics', 'wcag246']
+      // The wcag246 criterion tag means it maps to WCAG 2.4.6 and must surface under
+      // the Moderate filter, not the Best Practice filter.
+      const headingOrder = {
+        id: 'heading-order',
+        impact: 'moderate',
+        tags: ['best-practice', 'cat.semantics', 'wcag246'],
+      } as unknown as Result;
+
+      expect(isBestPracticeViolation(headingOrder)).toBe(false);
+      expect(isBestPractice(headingOrder)).toBe(false);
+
+      const { wcag, bp } = splitViolations([headingOrder]);
+      expect(wcag.map(v => v.id)).toContain('heading-order');
+      expect(bp.map(v => v.id)).not.toContain('heading-order');
+    });
   });
 });
