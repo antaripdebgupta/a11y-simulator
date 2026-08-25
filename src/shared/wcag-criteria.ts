@@ -139,7 +139,9 @@ const RULE_TO_CRITERION: Readonly<Record<string, string>> = {
   'autocomplete-valid': '1.3.5',
   'label-content-name-mismatch': '2.5.3',
   'nested-interactive': '4.1.2',
-  'landmark-no-duplicate-banner': '4.1.2',
+  'landmark-unique': '1.3.1',
+  'landmark-banner-is-top-level': '1.3.1',
+  'landmark-no-duplicate-banner': '1.3.1',
   'landmark-no-duplicate-contentinfo': '4.1.2',
   'landmark-contentinfo-is-top-level': '4.1.2',
   'valid-lang': '3.1.2',
@@ -154,6 +156,15 @@ const RULE_TO_CRITERION: Readonly<Record<string, string>> = {
   blink: '2.2.2',
   'css-animation-no-stop': '2.2.2',
   'color-only-meaning': '1.4.1',
+  'radio-buttons-ungrouped': '1.3.1',
+  'fieldset-missing-legend': '1.3.1',
+  'link-opens-new-window': '3.2.2',
+  'text-spacing-whitespace': '1.3.2',
+  'viewport-text-resize': '1.4.4',
+  'focus-obscured-sticky': '2.4.11',
+  'select-options-grouped': '1.3.1',
+  'color-contrast-unknown': '1.4.3',
+  'table-headers-exists': '1.3.1',
   'target-size': '2.5.8',
 };
 
@@ -179,6 +190,9 @@ export const WCAG_TAGGED_BEST_PRACTICE_IDS = new Set([
   'language-passages',
   'video-caption',
   'heading-order',
+  'landmark-unique',
+  'landmark-banner-is-top-level',
+  'landmark-no-duplicate-banner',
 ]);
 
 export function isBestPracticeViolation(violation: Result): boolean {

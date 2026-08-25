@@ -5,6 +5,7 @@ import { sendToActiveTab } from '../../shared/messaging';
 
 interface ViolationCardProps {
   violation: Result;
+  isNeedsReview?: boolean;
 }
 
 interface ImpactStyle {
@@ -106,9 +107,15 @@ const CUSTOM_RULE_IDS = new Set([
   'placeholder-label-only',
   'role-button-keyboard',
   'focus-style-removed',
+  'text-spacing-whitespace',
+  'viewport-text-resize',
+  'focus-obscured-sticky',
+  'select-options-grouped',
+  'color-contrast-unknown',
+  'table-headers-exists',
 ]);
 
-export const ViolationCard: React.FC<ViolationCardProps> = ({ violation }) => {
+export const ViolationCard: React.FC<ViolationCardProps> = ({ violation, isNeedsReview }) => {
   const impact = violation.impact ?? 'minor';
   const impactStyle: ImpactStyle = IMPACT_STYLES[impact] ?? FALLBACK_IMPACT_STYLE;
 
@@ -122,13 +129,13 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation }) => {
   }, [violation.tags]);
 
   const allSelectors = useMemo((): string[] => {
-    return violation.nodes
+    return (violation.nodes || [])
       .flatMap((node) => node.target.map(resolveSelector))
       .filter((sel): sel is string => typeof sel === 'string');
   }, [violation.nodes]);
 
   const firstSelector = allSelectors[0];
-  const nodeCount = useMemo(() => violation.nodes.length, [violation.nodes]);
+  const nodeCount = useMemo(() => (violation.nodes || []).length, [violation.nodes]);
 
   const [isIgnored, setIsIgnored] = useState(false);
 
@@ -209,16 +216,27 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation }) => {
   return (
     <article
       className="violation-card"
-      aria-label={`${impactStyle.label} violation: ${violation.id}`}
+      style={isNeedsReview ? { borderLeft: '3px solid #f59e0b' } : undefined}
+      aria-label={`${isNeedsReview ? 'Needs Review' : impactStyle.label} violation: ${violation.id}`}
     >
       <header className="violation-card__header">
-        <span
-          className="impact-pill"
-          style={{ backgroundColor: impactStyle.bg, color: impactStyle.text }}
-          aria-label={`Impact: ${impactStyle.label}`}
-        >
-          {impactStyle.label}
-        </span>
+        {isNeedsReview ? (
+          <span
+            className="impact-pill"
+            style={{ backgroundColor: '#FEF3C7', color: '#92400E' }}
+            aria-label="Manual check required"
+          >
+            ? Manual check required
+          </span>
+        ) : (
+          <span
+            className="impact-pill"
+            style={{ backgroundColor: impactStyle.bg, color: impactStyle.text }}
+            aria-label={`Impact: ${impactStyle.label}`}
+          >
+            {impactStyle.label}
+          </span>
+        )}
         {wcagLevel === 'AAA' && (
           <span
             className="impact-pill"

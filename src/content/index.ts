@@ -106,7 +106,7 @@ interface KeyboardModeBridgeResponse {
   message?: string;
 }
 
-const RESCAN_DEBOUNCE_MS = 800;
+const RESCAN_DEBOUNCE_MS = 500;
 const OBSERVED_ATTRIBUTES = [
   'role',
   'aria-label',
@@ -255,6 +255,55 @@ const shouldTriggerRescan = (mutations: MutationRecord[]): boolean => {
   }
 
   return false;
+};
+
+let postLoadObserver: MutationObserver | null = null;
+let postLoadTimer: ReturnType<typeof setTimeout> | null = null;
+let postLoadDebounce: ReturnType<typeof setTimeout> | null = null;
+
+export const startPostLoadMutationObserver = (): void => {
+  if (!document.body) return;
+
+  if (postLoadObserver) {
+    postLoadObserver.disconnect();
+    postLoadObserver = null;
+  }
+
+  postLoadObserver = new MutationObserver((mutations) => {
+    if (shouldTriggerRescan(mutations)) {
+      if (postLoadDebounce) clearTimeout(postLoadDebounce);
+      postLoadDebounce = setTimeout(() => {
+        try {
+          const res = chrome.runtime.sendMessage({ type: MessageType.AUTO_RESCAN_STARTED });
+          if (res && typeof res.catch === 'function') res.catch(() => {});
+        } catch {
+          /* ignore */
+        }
+        void runAndReportScan().finally(() => {
+          try {
+            const res = chrome.runtime.sendMessage({ type: MessageType.AUTO_RESCAN_COMPLETE });
+            if (res && typeof res.catch === 'function') res.catch(() => {});
+          } catch {
+            /* ignore */
+          }
+        });
+      }, 500);
+    }
+  });
+
+  postLoadObserver.observe(document.body, {
+    childList: true,
+    subtree: true,
+  });
+
+  if (postLoadTimer) clearTimeout(postLoadTimer);
+  postLoadTimer = setTimeout(() => {
+    if (postLoadObserver) {
+      postLoadObserver.disconnect();
+      postLoadObserver = null;
+      console.debug('[Content Script] 30s post-load MutationObserver stopped');
+    }
+  }, 30000);
 };
 
 const setupMutationObserver = (): void => {
@@ -834,7 +883,61 @@ const init = (): void => {
   void (async () => {
     const autoScan = await getFromStorage<boolean>('autoScan', undefined, 'sync');
     if (autoScan !== false) {
-      await runAndReportScan();
+      // Wait for the DOM to settle before running the initial scan.
+      // Dynamic content (e.g. booking form radio buttons, date pickers) may
+      // not be injected until after document_idle. A MutationObserver resets
+      // a 1000 ms debounce timer on every mutation; when it fires with no
+      // further changes the DOM is stable and we scan. A 5 000 ms hard cap
+      // guarantees the scan always runs even on very slow pages.
+      const DOM_SETTLE_MS = 1000;
+      const DOM_SETTLE_CAP_MS = 5000;
+
+      let settleTimer: ReturnType<typeof setTimeout> | null = null;
+      let capTimer: ReturnType<typeof setTimeout> | null = null;
+      let settled = false;
+
+      const fireScan = () => {
+        if (settled) return;
+        settled = true;
+        if (settleTimer) clearTimeout(settleTimer);
+        if (capTimer) clearTimeout(capTimer);
+        if (settleObserver) {
+          settleObserver.disconnect();
+        }
+        console.debug('[Content Script] DOM settled, running initial auto-scan');
+        void runAndReportScan().then(() => {
+          startPostLoadMutationObserver();
+        });
+      };
+
+      const resetSettleTimer = () => {
+        if (settled) return;
+        if (settleTimer) clearTimeout(settleTimer);
+        settleTimer = setTimeout(fireScan, DOM_SETTLE_MS);
+      };
+
+      let settleObserver: MutationObserver | null = null;
+
+      if (document.body) {
+        settleObserver = new MutationObserver(() => {
+          resetSettleTimer();
+        });
+        settleObserver.observe(document.body, {
+          childList: true,
+          subtree: true,
+        });
+      }
+
+      // Start the initial debounce timer
+      resetSettleTimer();
+
+      // Hard cap: scan no later than DOM_SETTLE_CAP_MS after init
+      capTimer = setTimeout(() => {
+        if (!settled) {
+          console.debug('[Content Script] DOM settle cap reached, forcing initial auto-scan');
+          fireScan();
+        }
+      }, DOM_SETTLE_CAP_MS);
     }
 
     const tabOrderEnabled = await getFromStorage<boolean>('tabOrderEnabled', undefined, 'sync');

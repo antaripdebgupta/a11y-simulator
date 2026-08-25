@@ -1,11 +1,11 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { Mock } from 'vitest';
 
-let mutationCallback: MutationCallback | null = null;
+const mutationCallbacks: MutationCallback[] = [];
 
 class MockMutationObserver implements MutationObserver {
   constructor(callback: MutationCallback) {
-    mutationCallback = callback;
+    mutationCallbacks.push(callback);
   }
   observe() {}
   disconnect() {}
@@ -21,7 +21,9 @@ Object.defineProperty(global, 'MutationObserver', {
 });
 
 const fireMutations = (records: Partial<MutationRecord>[]): void => {
-  mutationCallback?.(records as MutationRecord[], {} as MutationObserver);
+  for (const callback of mutationCallbacks) {
+    callback(records as MutationRecord[], {} as MutationObserver);
+  }
 };
 
 const makeMutation = (overrides: Partial<MutationRecord>): Partial<MutationRecord> => ({
@@ -38,7 +40,7 @@ const makeMutation = (overrides: Partial<MutationRecord>): Partial<MutationRecor
 
 const loadModule = async (): Promise<Mock> => {
   vi.resetModules();
-  mutationCallback = null;
+  mutationCallbacks.length = 0;
 
   vi.doMock('../../src/content/axe-runner', () => ({
     requestAxeScanForCurrentTab: vi.fn().mockResolvedValue([]),
@@ -74,6 +76,7 @@ describe('WCAG Scanner (content/index)', () => {
   // Test 4.1 — initial scan runs on import
   it('runs an initial axe scan on module load', async () => {
     const mockScan = await loadModule();
+    vi.advanceTimersByTime(5000);
     await Promise.resolve();
     expect(mockScan).toHaveBeenCalledTimes(1);
   });
@@ -88,14 +91,14 @@ describe('WCAG Scanner (content/index)', () => {
       makeMutation({ type: 'childList', addedNodes: [document.createElement('div')] as unknown as NodeList }),
     ]);
 
-    vi.advanceTimersByTime(800);
+    vi.advanceTimersByTime(500);
     await Promise.resolve();
 
     expect(mockScan).toHaveBeenCalledTimes(1);
   });
 
-  // Test 4.3 — debounce is exactly 800 ms
-  it('debounces rescan: does not fire before 800 ms, fires at 800 ms', async () => {
+  // Test 4.3 — debounce is exactly 500 ms
+  it('debounces rescan: does not fire before 500 ms, fires at 500 ms', async () => {
     const mockScan = await loadModule();
     await Promise.resolve();
     mockScan.mockClear();
@@ -104,7 +107,7 @@ describe('WCAG Scanner (content/index)', () => {
       makeMutation({ type: 'childList', addedNodes: [document.createElement('div')] as unknown as NodeList }),
     ]);
 
-    vi.advanceTimersByTime(799);
+    vi.advanceTimersByTime(499);
     await Promise.resolve();
     expect(mockScan).not.toHaveBeenCalled();
 
@@ -121,7 +124,7 @@ describe('WCAG Scanner (content/index)', () => {
 
     fireMutations([makeMutation({ type: 'attributes', attributeName: 'aria-label' })]);
 
-    vi.advanceTimersByTime(800);
+    vi.advanceTimersByTime(500);
     await Promise.resolve();
 
     expect(mockScan).toHaveBeenCalledTimes(1);
@@ -135,7 +138,7 @@ describe('WCAG Scanner (content/index)', () => {
 
     fireMutations([makeMutation({ type: 'attributes', attributeName: 'data-custom' })]);
 
-    vi.advanceTimersByTime(800);
+    vi.advanceTimersByTime(500);
     await Promise.resolve();
 
     expect(mockScan).not.toHaveBeenCalled();

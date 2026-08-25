@@ -264,6 +264,81 @@ const onKeydown: EventListener = (event: Event): void => {
   }
 };
 
+let activeKeyupHandler: EventListener | null = null;
+
+export function checkFocusObscuredSticky(
+  activeEl: Element | null = document.activeElement
+): boolean {
+  if (!activeEl || activeEl === document.body || activeEl === document.documentElement)
+    return false;
+  if (activeEl.closest('#a11y-inspector-tab-overlay, [data-a11y-simulator]')) return false;
+
+  const activeRect = activeEl.getBoundingClientRect();
+  if (activeRect.width === 0 || activeRect.height === 0) return false;
+  const activeArea = activeRect.width * activeRect.height;
+
+  const allElements = document.querySelectorAll('*');
+  let isObscured = false;
+
+  allElements.forEach((el) => {
+    if (el === activeEl || el.contains(activeEl) || activeEl.contains(el)) return;
+    if (el.closest('#a11y-inspector-tab-overlay, [data-a11y-simulator]')) return;
+
+    try {
+      const style = window.getComputedStyle(el);
+      if (style.position === 'fixed' || style.position === 'sticky') {
+        const stickyRect = el.getBoundingClientRect();
+        if (stickyRect.width === 0 || stickyRect.height === 0) return;
+
+        const overlapWidth = Math.max(
+          0,
+          Math.min(activeRect.right, stickyRect.right) - Math.max(activeRect.left, stickyRect.left)
+        );
+        const overlapHeight = Math.max(
+          0,
+          Math.min(activeRect.bottom, stickyRect.bottom) - Math.max(activeRect.top, stickyRect.top)
+        );
+        const overlapArea = overlapWidth * overlapHeight;
+
+        if (overlapArea / activeArea > 0.5) {
+          isObscured = true;
+        }
+      }
+    } catch {
+      /* skip */
+    }
+  });
+
+  return isObscured;
+}
+
+const onKeyup: EventListener = (event: Event): void => {
+  const keyEvent = event as KeyboardEvent;
+  if (keyEvent.key === 'Tab') {
+    setTimeout(() => {
+      const activeEl = document.activeElement;
+      if (activeEl && checkFocusObscuredSticky(activeEl)) {
+        console.warn(
+          '[A11y Simulator] Focus obscured by sticky/fixed element — WCAG 2.4.11 failure on',
+          activeEl
+        );
+        try {
+          chrome.runtime
+            .sendMessage({
+              type: 'FOCUS_OBSCURED_STICKY_DETECTED',
+              payload: {
+                selector: activeEl.id ? `#${activeEl.id}` : activeEl.tagName.toLowerCase(),
+              },
+            })
+            .catch(() => {});
+        } catch {
+          /* skip */
+        }
+      }
+    }, 50);
+  }
+};
+
 export const isKeyboardOnlyActive = (): boolean => isActive;
 export const enableKeyboardOnly = (): void => {
   if (isActive) {
@@ -290,6 +365,8 @@ export const enableKeyboardOnly = (): void => {
   }
   activeKeydownHandler = onKeydown;
   document.addEventListener('keydown', onKeydown, { capture: true });
+  activeKeyupHandler = onKeyup;
+  document.addEventListener('keyup', onKeyup, { capture: true });
   injectSkipLink();
 
   console.debug('[Keyboard Mode] Enabled');
@@ -304,6 +381,10 @@ export const disableKeyboardOnly = (): void => {
   if (activeKeydownHandler !== null) {
     document.removeEventListener('keydown', activeKeydownHandler, { capture: true });
     activeKeydownHandler = null;
+  }
+  if (activeKeyupHandler !== null) {
+    document.removeEventListener('keyup', activeKeyupHandler, { capture: true });
+    activeKeyupHandler = null;
   }
   if (tabPressedTimeout !== undefined) {
     clearTimeout(tabPressedTimeout);

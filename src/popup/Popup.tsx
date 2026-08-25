@@ -335,6 +335,7 @@ export const Popup: React.FC = () => {
   const [connected, setConnected] = useState(false);
   const [contentScriptMissing, setContentScriptMissing] = useState(false);
   const [severityCounts, setSeverityCounts] = useState<SeverityCounts>(DEFAULT_SEVERITY_COUNTS);
+  const [isAutoRescanning, setIsAutoRescanning] = useState(false);
 
   // Settings Panel states
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
@@ -450,12 +451,18 @@ export const Popup: React.FC = () => {
       if (message.type === MessageType.SCAN_STARTED) {
         setIsScanning(true);
         setScanError(null);
+      } else if (message.type === MessageType.AUTO_RESCAN_STARTED) {
+        setIsAutoRescanning(true);
+      } else if (message.type === MessageType.AUTO_RESCAN_COMPLETE) {
+        setIsAutoRescanning(false);
       } else if (message.type === MessageType.SCAN_ERROR) {
         setIsScanning(false);
+        setIsAutoRescanning(false);
         const payload = message.payload as ScanErrorPayload | undefined;
         setScanError(payload?.error || 'Accessibility scan failed');
       } else if (message.type === MessageType.VIOLATION_COUNT) {
         setIsScanning(false);
+        setIsAutoRescanning(false);
         setScanError(null);
         const payload = message.payload as ViolationCountPayload | undefined;
         if (typeof payload?.count === 'number' && Number.isFinite(payload.count)) {
@@ -487,6 +494,19 @@ export const Popup: React.FC = () => {
             (changes.a11y_severity_counts.newValue as SeverityCounts) ?? DEFAULT_SEVERITY_COUNTS
           );
         }
+
+        void chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+          const tabId = tab?.id;
+          if (typeof tabId === 'number' && tabId > 0) {
+            const countKey = `violationCount_${tabId}`;
+            if (changes[countKey]) {
+              const newCount = changes[countKey].newValue;
+              if (typeof newCount === 'number' && Number.isFinite(newCount)) {
+                setViolationCount(Math.max(0, Math.trunc(newCount)));
+              }
+            }
+          }
+        });
       } else if (areaName === 'sync') {
         setSettings((prev) => {
           const next = { ...prev };
@@ -750,6 +770,22 @@ export const Popup: React.FC = () => {
             />
             {settings.intervalScanEnabled && (
               <span className="interval-scan-dot" title="Interval scanning active" />
+            )}
+            {isAutoRescanning && (
+              <span
+                className="auto-rescan-dot"
+                title="Page content changed — re-scanning"
+                aria-label="Page content changed — re-scanning"
+                style={{
+                  display: 'inline-block',
+                  width: '10px',
+                  height: '10px',
+                  borderRadius: '50%',
+                  backgroundColor: '#f59e0b',
+                  marginLeft: '8px',
+                  boxShadow: '0 0 0 2px rgba(245, 158, 11, 0.4)',
+                }}
+              />
             )}
           </div>
 

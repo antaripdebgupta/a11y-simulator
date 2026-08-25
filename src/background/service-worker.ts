@@ -113,15 +113,8 @@ const handleViolationMessage = async (
     lastDeltaDirection: delta === null ? null : delta > 0 ? 'up' : delta < 0 ? 'down' : 'same',
   });
 
-  const badgeScope = { tabId };
-  if (wcagCount > 0) {
-    await chrome.action.setBadgeText({ text: String(wcagCount), ...badgeScope });
-    await chrome.action.setBadgeBackgroundColor({ color: '#b42318', ...badgeScope });
-  } else {
-    await chrome.action.setBadgeText({ text: '', ...badgeScope });
-  }
-
   await chrome.storage.local.set({ [`violationCount_${tabId}`]: wcagCount });
+  await updateBadge(tabId, wcagCount);
 };
 
 const handleAxeScanRequest = async (
@@ -180,13 +173,7 @@ const handleAxeScanRequest = async (
       [`violationCount_${tabId}`]: wcagCount,
     });
 
-    const badgeScope = { tabId };
-    if (wcagCount > 0) {
-      await chrome.action.setBadgeText({ text: String(wcagCount), ...badgeScope });
-      await chrome.action.setBadgeBackgroundColor({ color: '#b42318', ...badgeScope });
-    } else {
-      await chrome.action.setBadgeText({ text: '', ...badgeScope });
-    }
+    await updateBadge(tabId, wcagCount);
 
     console.debug(
       `[Service Worker] Axe scan complete: ${wcagCount} WCAG, ${bestPractice.length} best practice violations found`
@@ -303,6 +290,31 @@ const processMessage = (
       }
     });
     sendResponse({ success: true });
+    return true;
+  }
+
+  if (message.type === MessageType.REQUEST_LATEST_RESULTS) {
+    void (async () => {
+      try {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        const tabId = tab?.id;
+        if (!tabId || tabId <= 0) {
+          sendResponse({ violations: null, violationCount: null });
+          return;
+        }
+        const stored = await chrome.storage.local.get([
+          `violations_${tabId}`,
+          `violationCount_${tabId}`,
+        ]);
+        sendResponse({
+          violations: stored[`violations_${tabId}`] ?? null,
+          violationCount: stored[`violationCount_${tabId}`] ?? null,
+        });
+      } catch (error) {
+        console.error('[Service Worker] Failed to handle REQUEST_LATEST_RESULTS:', error);
+        sendResponse({ violations: null, violationCount: null });
+      }
+    })();
     return true;
   }
 

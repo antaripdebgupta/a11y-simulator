@@ -454,7 +454,8 @@ describe('Export Report Utils', () => {
       const csvStr = blobContents[0][0] as string;
       const lines = csvStr.split('\r\n').map((l) => l.replace(/"/g, '').split(','));
 
-      const headers = lines[0];
+      const headerIndex = lines.findIndex((l) => l[0] === 'Violation ID');
+      const headers = lines[headerIndex];
       expect(headers).toEqual([
         'Violation ID',
         'Impact',

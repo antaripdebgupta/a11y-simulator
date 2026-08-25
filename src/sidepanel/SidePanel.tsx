@@ -39,7 +39,14 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { CopyMarkdownButton } from './components/CopyMarkdownButton';
 
 type ActiveTab = 'violations' | 'aria-tree' | 'checklist';
-type ImpactFilter = 'All' | 'Critical' | 'Serious' | 'Moderate' | 'Minor' | 'Best Practice';
+type ImpactFilter =
+  | 'All'
+  | 'Critical'
+  | 'Serious'
+  | 'Moderate'
+  | 'Minor'
+  | 'Best Practice'
+  | 'Needs Review';
 type GroupMode = 'rule' | 'component';
 
 const WCAG_TAG_RE = /^wcag\d{3,4}$/;
@@ -251,6 +258,7 @@ const isViolationIgnored = (violation: Result, ignoredMap: Record<string, string
 export const SidePanel: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('violations');
   const [violations, setViolations] = useState<Result[]>([]);
+  const [needsReview, setNeedsReview] = useState<Result[]>([]);
   const [scanTime, setScanTime] = useState<Date | null>(null);
   const [ariaTree, setAriaTree] = useState<AriaTreeNode[]>([]);
   const [isScanning, setIsScanning] = useState(false);
@@ -399,10 +407,11 @@ export const SidePanel: React.FC = () => {
     setIsScanning(true);
     setScanError(null);
     try {
-      const response = await sendToActiveTab<{ violations?: Result[] }>({
+      const response = await sendToActiveTab<{ violations?: Result[]; needsReview?: Result[] }>({
         type: MessageType.REQUEST_AXE_SCAN,
       });
       setViolations(response?.violations ?? []);
+      setNeedsReview(response?.needsReview ?? []);
       setLiveCount(null);
       setScanTime(new Date());
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -417,9 +426,33 @@ export const SidePanel: React.FC = () => {
     }
   }, []);
 
-  // Initial scan on mount.
   useEffect(() => {
-    void runScan();
+    const loadCachedOrScan = async () => {
+      try {
+        const response = await chrome.runtime.sendMessage({
+          type: MessageType.REQUEST_LATEST_RESULTS,
+        });
+        if (
+          response?.violations &&
+          Array.isArray(response.violations) &&
+          response.violations.length > 0
+        ) {
+          setViolations(response.violations as Result[]);
+          setScanTime(new Date());
+          setIsScanning(false);
+          const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          if (tab?.url) {
+            setPageUrl(tab.url);
+          }
+          return;
+        }
+      } catch (err) {
+        console.debug('[SidePanel] Failed to load cached results, falling back to live scan:', err);
+      }
+      // No cached results — fall back to a live scan
+      void runScan();
+    };
+    void loadCachedOrScan();
   }, [runScan]);
 
   useEffect(() => {
@@ -436,6 +469,7 @@ export const SidePanel: React.FC = () => {
         if (typeof payload?.count === 'number') {
           setLiveCount(payload.count);
         }
+        setIsScanning(false);
       }
     };
 
@@ -486,6 +520,11 @@ export const SidePanel: React.FC = () => {
 
   const filteredViolations = useMemo((): Result[] => {
     const lc = searchQuery.toLowerCase();
+    if (impactFilter === 'Needs Review') {
+      return needsReview.filter(
+        (v) => !lc || v.id.toLowerCase().includes(lc) || v.help.toLowerCase().includes(lc)
+      );
+    }
     return visibleViolations.filter((v) => {
       const isBestPractice = isBestPracticeViolation(v);
       const isPromoted = WCAG_TAGGED_BEST_PRACTICE.has(v.id);
@@ -509,7 +548,7 @@ export const SidePanel: React.FC = () => {
         !lc || v.id.toLowerCase().includes(lc) || v.help.toLowerCase().includes(lc);
       return matchImpact && matchSearch;
     });
-  }, [visibleViolations, impactFilter, searchQuery]);
+  }, [visibleViolations, needsReview, impactFilter, searchQuery]);
 
   useEffect(() => {
     setSelectorFilter('all');
@@ -659,8 +698,11 @@ export const SidePanel: React.FC = () => {
     if (impactFilter === 'Best Practice') {
       return visibleBp.length;
     }
+    if (impactFilter === 'Needs Review') {
+      return needsReview.length;
+    }
     return wcagTotalCount;
-  }, [visibleBp, impactFilter, wcagTotalCount]);
+  }, [visibleBp, needsReview, impactFilter, wcagTotalCount]);
 
   const bestPracticeCount = useMemo(() => {
     const { bp } = splitViolations(violations);
@@ -924,7 +966,11 @@ export const SidePanel: React.FC = () => {
             )}
 
             {/* Grouped violation cards — by-rule or by-component */}
-            {!isScanning && groupMode === 'component' && componentGroups ? (
+            {!isScanning && impactFilter === 'Needs Review' ? (
+              filteredViolations.map((v) => (
+                <ViolationCard key={v.id} violation={v} isNeedsReview={true} />
+              ))
+            ) : !isScanning && groupMode === 'component' && componentGroups ? (
               isAllUnknownComponents ? (
                 <div className="component-detection-failed-view">
                   {isAllUnknownComponents && unknownSelectorGroups.length > 1 && (

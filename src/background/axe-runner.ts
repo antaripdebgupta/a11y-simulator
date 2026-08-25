@@ -168,6 +168,7 @@ export const runAxeScanForTab = async (tabId: number): Promise<Result[]> => {
 
           if (typeof maybeAxe?.configure === 'function') {
             maybeAxe.configure({
+              rules: [{ id: 'aria-valid-attr-value', enabled: true }],
               checks: [
                 {
                   id: 'color-contrast',

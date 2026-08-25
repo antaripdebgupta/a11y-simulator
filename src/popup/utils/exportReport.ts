@@ -274,7 +274,48 @@ export const exportAsCSV = async (violations?: Result[] | null): Promise<void> =
     }
   });
 
-  const csvContent = rows
+  //summary block
+  let activeTabUrl = '';
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab?.url) activeTabUrl = tab.url;
+  } catch {
+    /* ignore */
+  }
+
+  const { wcag, bp: bestPractice } = splitViolations(dataToExport);
+  const summary = {
+    rules_failed: dataToExport.length,
+    critical: wcag.filter((v) => v.impact === 'critical').length,
+    serious: wcag.filter((v) => v.impact === 'serious').length,
+    moderate: wcag.filter((v) => v.impact === 'moderate').length,
+    minor: wcag.filter((v) => v.impact === 'minor').length,
+    best_practice: bestPractice.length,
+    total_nodes: dataToExport.reduce((n, v) => n + (v.nodes?.length ?? 0), 0),
+  };
+
+  const at = new Date().toISOString().slice(0, 16).replace('T', ' ');
+
+  const q = (s: string) => `"${String(s).replace(/"/g, '""')}"`;
+
+  const summaryBlock = [
+    [q('A11y Simulator Report'), q('')],
+    [q('Page'), q(activeTabUrl)],
+    [q('Scanned'), q(at)],
+    [q('Axe-core version'), q(axe.version ?? 'unknown')],
+    [q('Rules failed'), q(String(summary.rules_failed))],
+    [q('Critical'), q(String(summary.critical))],
+    [q('Serious'), q(String(summary.serious))],
+    [q('Moderate'), q(String(summary.moderate))],
+    [q('Minor'), q(String(summary.minor))],
+    [q('Best practice'), q(String(summary.best_practice))],
+    [q('Total nodes'), q(String(summary.total_nodes))],
+  ]
+    .map((r) => r.join(','))
+    .join('\r\n');
+
+  // violations table
+  const violationsTable = rows
     .map((row) =>
       row
         .map((cell) => {
@@ -284,6 +325,8 @@ export const exportAsCSV = async (violations?: Result[] | null): Promise<void> =
         .join(',')
     )
     .join('\r\n');
+
+  const csvContent = summaryBlock + '\r\n\r\n' + violationsTable;
 
   const filename = await getExportFilename('csv');
   triggerDownload(csvContent, filename, 'text/csv;charset=utf-8;');
