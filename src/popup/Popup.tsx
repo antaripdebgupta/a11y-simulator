@@ -11,6 +11,7 @@ import { ToggleSwitch } from './components/ToggleSwitch';
 import { ViolationBadge } from './components/ViolationBadge';
 import { ColourBlindPicker } from './components/ColourBlindPicker';
 import { SeverityBreakdown } from './components/SeverityBreakdown';
+
 import { exportAsJSON, exportAsCSV, exportAsCompact } from './utils/exportReport';
 import { ContrastChecker } from './components/ContrastChecker';
 import { DEFAULT_SETTINGS, type Settings, type MinSeverity } from '../shared/constants';
@@ -335,6 +336,7 @@ export const Popup: React.FC = () => {
   const [connected, setConnected] = useState(false);
   const [contentScriptMissing, setContentScriptMissing] = useState(false);
   const [severityCounts, setSeverityCounts] = useState<SeverityCounts>(DEFAULT_SEVERITY_COUNTS);
+
   const [isAutoRescanning, setIsAutoRescanning] = useState(false);
 
   // Settings Panel states

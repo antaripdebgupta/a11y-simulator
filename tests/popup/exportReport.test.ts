@@ -265,6 +265,8 @@ describe('Export Report Utils', () => {
         minor: 0,
         best_practice: 0,
         total_nodes: 4,
+        score: 83,
+        grade: 'B',
       });
 
       expect(parsed).toHaveProperty('violations');

@@ -5,6 +5,8 @@ export interface ViolationBadgeProps {
   previousCount?: number | null;
   deltaDirection?: 'up' | 'down' | 'same' | null;
   textColor?: string;
+  score?: number;
+  grade?: string;
 }
 
 type Severity = 'green' | 'amber' | 'red';
@@ -26,6 +28,8 @@ export const ViolationBadge: React.FC<ViolationBadgeProps> = ({
   previousCount,
   deltaDirection,
   textColor,
+  score,
+  grade,
 }) => {
   const [isPulsing, setIsPulsing] = useState(false);
   const prevCountRef = useRef<number | null>(null);
@@ -46,7 +50,11 @@ export const ViolationBadge: React.FC<ViolationBadgeProps> = ({
       className="violation-badge"
       role="status"
       aria-live="polite"
-      aria-label={`${count} WCAG violations on this page`}
+      aria-label={
+        typeof score === 'number' && grade
+          ? `${count} WCAG violations — Score ${score}/100 grade ${grade}`
+          : `${count} WCAG violations on this page`
+      }
     >
       <span
         className={`violation-count${isPulsing ? ' violation-count--pulse' : ''}`}

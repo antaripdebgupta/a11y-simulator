@@ -64,3 +64,14 @@ export const normaliseChecklistUrl = (url: string): string => {
     return url;
   }
 };
+
+import type { SeverityCounts } from './score';
+
+export interface ScanHistoryEntry {
+  url: string;
+  timestamp: string;
+  violationCount: number;
+  severityCounts: SeverityCounts;
+  score: number;
+  grade: string;
+}

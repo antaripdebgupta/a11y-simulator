@@ -37,8 +37,12 @@ import { CHECKLIST_ITEMS } from '../shared/checklist-items';
 import { normaliseChecklistUrl } from '../shared/storage';
 import ErrorBoundary from './components/ErrorBoundary';
 import { CopyMarkdownButton } from './components/CopyMarkdownButton';
+import { ScoreBadge } from '../popup/components/ScoreBadge';
+import { computeScore } from '../shared/score';
+import { computeSeverityCounts } from '../shared/violation-utils';
+import type { ScanHistoryEntry } from '../shared/storage';
 
-type ActiveTab = 'violations' | 'aria-tree' | 'checklist';
+type ActiveTab = 'violations' | 'aria-tree' | 'checklist' | 'score';
 type ImpactFilter =
   | 'All'
   | 'Critical'
@@ -52,6 +56,16 @@ type GroupMode = 'rule' | 'component';
 const WCAG_TAG_RE = /^wcag\d{3,4}$/;
 const IMPACT_ORDER: string[] = ['critical', 'serious', 'moderate', 'minor'];
 const WCAG_TAGGED_BEST_PRACTICE = WCAG_TAGGED_BEST_PRACTICE_IDS;
+const MAX_HISTORY_PER_URL = 10;
+
+function normaliseHistoryUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    return (u.origin + u.pathname).replace(/\/$/, '') || u.origin;
+  } catch {
+    return url;
+  }
+}
 
 const LANDMARK_ROLES = new Set([
   'banner',
@@ -270,6 +284,56 @@ export const SidePanel: React.FC = () => {
   const [groupMode, setGroupMode] = useState<GroupMode>('rule');
   const [liveCount, setLiveCount] = useState<number | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
+
+  // Derive counts from violations:
+  const { wcag } = splitViolations(violations);
+  const sidePanelCounts = useMemo(() => computeSeverityCounts(wcag), [wcag]);
+
+  const [scanHistory, setScanHistory] = useState<ScanHistoryEntry[]>([]);
+
+  const loadHistory = useCallback(async () => {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const currentUrl = normaliseHistoryUrl(tab?.url ?? '');
+
+      const stored = await chrome.storage.local.get('scanHistory');
+      const all: ScanHistoryEntry[] = (stored.scanHistory as ScanHistoryEntry[]) ?? [];
+
+      const urlHistory = all
+        .filter((h) => normaliseHistoryUrl(h.url) === currentUrl)
+        .slice(0, MAX_HISTORY_PER_URL);
+
+      setScanHistory(urlHistory);
+    } catch (err) {
+      console.warn('[A11y] loadHistory failed:', err);
+      setScanHistory([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadHistory();
+
+    const handleStorageChange = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string
+    ) => {
+      if (areaName === 'local' && changes.scanHistory) {
+        void loadHistory();
+      }
+    };
+    chrome.storage.onChanged.addListener(handleStorageChange);
+    return () => {
+      chrome.storage.onChanged.removeListener(handleStorageChange);
+    };
+  }, [loadHistory]);
+
+  const scoreDelta = useMemo(() => {
+    if (scanHistory.length < 2) return null;
+    const latest = scanHistory[0]?.score ?? 0;
+    const previous = scanHistory[1]?.score ?? 0;
+    const delta = latest - previous;
+    return delta === 0 ? null : delta;
+  }, [scanHistory]);
 
   // New tree filter and search states
   const [treeFilterMode, setTreeFilterMode] = useState<'smart' | 'issues' | 'all'>('smart');
@@ -851,6 +915,17 @@ export const SidePanel: React.FC = () => {
               {checklistDoneCount}/{CHECKLIST_ITEMS.length}
             </span>
           </button>
+          <button
+            className={`sidepanel__tab${activeTab === 'score' ? ' sidepanel__tab--active' : ''}`}
+            role="tab"
+            aria-selected={activeTab === 'score'}
+            aria-controls="panel-score"
+            id="tab-score"
+            onClick={() => setActiveTab('score')}
+            type="button"
+          >
+            Score
+          </button>
         </nav>
 
         <section
@@ -1238,6 +1313,158 @@ export const SidePanel: React.FC = () => {
           className="sidepanel__panel"
         >
           <ChecklistPanel />
+        </section>
+
+        <section
+          id="panel-score"
+          role="tabpanel"
+          aria-labelledby="tab-score"
+          hidden={activeTab !== 'score'}
+          className="sidepanel__panel"
+        >
+          <div className="score-tab">
+            <ScoreBadge counts={sidePanelCounts} size="md" />
+
+            <div className="score-tab__breakdown">
+              <p className="score-tab__formula">
+                100 &minus; ({sidePanelCounts.critical}&times;10 + {sidePanelCounts.serious}&times;5
+                + {sidePanelCounts.moderate}&times;2 + {sidePanelCounts.minor}&times;1) ={' '}
+                <strong>{computeScore(sidePanelCounts).score}</strong>
+              </p>
+              <table className="score-tab__table">
+                <thead>
+                  <tr>
+                    <th>Severity</th>
+                    <th>Count</th>
+                    <th>Weight</th>
+                    <th>Penalty</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Critical</td>
+                    <td>{sidePanelCounts.critical}</td>
+                    <td>&times;10</td>
+                    <td>{sidePanelCounts.critical * 10}</td>
+                  </tr>
+                  <tr>
+                    <td>Serious</td>
+                    <td>{sidePanelCounts.serious}</td>
+                    <td>&times;5</td>
+                    <td>{sidePanelCounts.serious * 5}</td>
+                  </tr>
+                  <tr>
+                    <td>Moderate</td>
+                    <td>{sidePanelCounts.moderate}</td>
+                    <td>&times;2</td>
+                    <td>{sidePanelCounts.moderate * 2}</td>
+                  </tr>
+                  <tr>
+                    <td>Minor</td>
+                    <td>{sidePanelCounts.minor}</td>
+                    <td>&times;1</td>
+                    <td>{sidePanelCounts.minor * 1}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p className="score-tab__note">
+                Score is based on automated checks only (~30&ndash;40% of WCAG issues). A score of
+                100 does not mean the page is fully accessible.
+              </p>
+            </div>
+
+            <div className="score-tab__history">
+              <h3 className="score-tab__history-title">Scan History — this page</h3>
+
+              {scanHistory.length === 0 ? (
+                <p className="score-tab__history-empty">No previous scans for this page.</p>
+              ) : (
+                <table className="score-tab__history-table">
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Score</th>
+                      <th>Violations</th>
+                      <th>URL</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {scanHistory.map((entry, i) => {
+                      const isLatest = i === 0;
+                      const scoreColor =
+                        entry.score >= 75
+                          ? '#16a34a'
+                          : entry.score >= 55
+                            ? '#d97706'
+                            : entry.score >= 35
+                              ? '#ea580c'
+                              : '#dc2626';
+
+                      const ts = new Date(entry.timestamp);
+                      const timeStr = ts.toLocaleString('en-GB', {
+                        day: '2-digit',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit',
+                        hour12: false,
+                      });
+
+                      let displayUrl = entry.url;
+                      try {
+                        const u = new URL(entry.url);
+                        displayUrl =
+                          u.pathname === '/'
+                            ? u.hostname
+                            : u.pathname.length > 20
+                              ? '\u2026' + u.pathname.slice(-18)
+                              : u.pathname;
+                      } catch {
+                        /* keep full url */
+                      }
+
+                      return (
+                        <tr
+                          key={i}
+                          className={`score-tab__history-row${isLatest ? ' is-latest' : ''}`}
+                        >
+                          <td className="score-tab__history-time">{timeStr}</td>
+                          <td className="score-tab__history-score" style={{ color: scoreColor }}>
+                            {entry.score} {entry.grade}
+                          </td>
+                          <td className="score-tab__history-violations">
+                            {entry.violationCount}
+                            {` (${entry.severityCounts.critical}C `}
+                            {`${entry.severityCounts.serious}S `}
+                            {`${entry.severityCounts.moderate}M `}
+                            {`${entry.severityCounts.minor}m)`}
+                          </td>
+                          <td className="score-tab__history-url" title={entry.url}>
+                            {displayUrl}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+
+              {scoreDelta !== null && (
+                <p className={`score-delta ${scoreDelta > 0 ? 'up' : 'down'}`}>
+                  {scoreDelta > 0
+                    ? `\u2191 Score improved by ${scoreDelta} points since last scan`
+                    : `\u2193 Score dropped by ${Math.abs(scoreDelta)} points since last scan`}
+                </p>
+              )}
+
+              {scanHistory.length > 0 && (
+                <p className="score-tab__history-note">
+                  Identical scans are merged. Only scans with changed results are shown. History is
+                  per page URL.
+                </p>
+              )}
+            </div>
+          </div>
         </section>
       </div>
     </ErrorBoundary>

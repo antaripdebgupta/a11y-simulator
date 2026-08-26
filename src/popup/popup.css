@@ -1343,3 +1343,68 @@ input:focus-visible {
 .scan-error-retry-btn:hover {
   background: #b91c1c;
 }
+
+/* Score badge */
+.score-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  position: relative;
+}
+.score-badge--sm {
+  gap: 2px;
+}
+
+.score-badge svg {
+  display: block;
+}
+
+.score-badge__inner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, calc(-50% - 6px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1;
+  gap: 1px;
+}
+
+.score-badge__number {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+}
+.score-badge--sm .score-badge__number {
+  font-size: 13px;
+}
+
+.score-badge__grade {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.score-badge__label {
+  font-size: 10px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+.score-badge--sm .score-badge__label {
+  display: none;
+}
+
+/* Score row in popup — score badge + severity grid side by side */
+.score-and-severity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 0.5px solid var(--color-border-tertiary);
+}
+.score-and-severity .severity-breakdown {
+  flex: 1;
+}

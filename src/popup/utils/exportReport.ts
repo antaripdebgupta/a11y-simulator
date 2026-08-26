@@ -3,6 +3,7 @@ import type { Result } from 'axe-core';
 import type { EnrichedAxeNode } from '../../shared/messages';
 import { getCriterionForRule, getWcagVersion } from '../../shared/wcag-criteria';
 import { splitViolations, computeSeverityCounts } from '../../shared/violation-utils';
+import { computeScore, countsFromViolations } from '../../shared/score';
 
 const getExportFilename = async (ext: string): Promise<string> => {
   let hostname = 'unknown';
@@ -149,6 +150,8 @@ export const exportAsJSON = async (violations?: Result[] | null): Promise<void> 
   };
 
   const { wcag, bp: bestPractice } = splitViolations(dataToExport);
+  const counts = countsFromViolations(wcag);
+  const { score, grade, label } = computeScore(counts);
 
   const summary = {
     rules_failed: dataToExport.length,
@@ -164,6 +167,7 @@ export const exportAsJSON = async (violations?: Result[] | null): Promise<void> 
     url: activeTabUrl || window.location.href,
     timestamp: new Date().toISOString(),
     axeVersion: axeResults.testEngine?.version ?? 'unknown',
+    score: { value: score, grade, label },
     summary,
     violations: sortedViolations,
   };
@@ -192,6 +196,15 @@ export const exportAsCSV = async (violations?: Result[] | null): Promise<void> =
     dataToExport = [];
   }
 
+  const { wcag } = splitViolations(dataToExport);
+  const counts = countsFromViolations(wcag);
+  const { score, grade, label } = computeScore(counts);
+
+  const scoreRows = [
+    ['Accessibility Score', String(score), grade, label],
+    ['Formula', '100 - (critical×10 + serious×5 + moderate×2 + minor×1)', '', ''],
+  ];
+
   const headers = [
     'Violation ID',
     'Impact',
@@ -208,7 +221,7 @@ export const exportAsCSV = async (violations?: Result[] | null): Promise<void> =
     'Help URL',
     'WCAG Tags',
   ];
-  const rows: string[][] = [headers];
+  const rows: string[][] = [...scoreRows, headers];
 
   dataToExport.forEach((v) => {
     const id = v.id || '';
@@ -283,7 +296,7 @@ export const exportAsCSV = async (violations?: Result[] | null): Promise<void> =
     /* ignore */
   }
 
-  const { wcag, bp: bestPractice } = splitViolations(dataToExport);
+  const { bp: bestPractice } = splitViolations(dataToExport);
   const summary = {
     rules_failed: dataToExport.length,
     critical: wcag.filter((v) => v.impact === 'critical').length,
@@ -373,6 +386,8 @@ interface CompactReport {
     minor: number;
     best_practice: number;
     total_nodes: number;
+    score: number;
+    grade: string;
   };
   violations: CompactViolation[];
 }
@@ -408,6 +423,8 @@ export const exportAsCompact = async (
   const axeVersion = metadata?.axe || (metadata as any)?.axeVersion || axe.version || 'unknown';
 
   const { wcag, bp: bestPractice } = splitViolations(dataToExport);
+  const counts = countsFromViolations(wcag);
+  const { score, grade } = computeScore(counts);
 
   const summary = {
     rules_failed: dataToExport.length, // total including BP
@@ -417,6 +434,8 @@ export const exportAsCompact = async (
     minor: wcag.filter((v) => v.impact === 'minor').length,
     best_practice: bestPractice.length,
     total_nodes: dataToExport.reduce((n, v) => n + (v.nodes?.length ?? 0), 0),
+    score,
+    grade,
   };
 
   const deriveWcag = (tags?: string[]): string => {
@@ -649,6 +668,7 @@ export function exportAsMarkdown(violations: Violation[], pageUrl: string, scanT
 
   const { wcag, bp: bestPractice } = splitViolations(violations);
   const counts = computeSeverityCounts(wcag);
+  const { score, grade, label } = computeScore(counts);
   const wcagRuleCount = wcag.length;
   const bpCount = bestPractice.length;
 
@@ -670,10 +690,13 @@ export function exportAsMarkdown(violations: Violation[], pageUrl: string, scanT
   md += `**Page:** ${pageUrl}\n`;
   md += `**Scanned:** ${formattedDate}\n`;
   md += `**Tool:** A11y Simulator (axe-core)\n`;
+  md += `**Accessibility Score:** ${score}/100 — Grade ${grade} (${label})\n`;
   md += `${totalLine}\n`;
-  md += `${severityLine}\n\n`;
-  md += `> Automated checks detect structural issues only.\n`;
-  md += `> Manual testing is required for full coverage.\n\n`;
+  md += `${severityLine}\n`;
+  md +=
+    `> Score formula: 100 − (${counts.critical}×10 + ${counts.serious}×5 + ` +
+    `${counts.moderate}×2 + ${counts.minor}×1) = ${score}\n` +
+    `> This score covers automated checks only (~30–40% of WCAG issues).\n\n`;
   md += `---\n`;
 
   const renderTable = (title: string, list: Violation[]) => {

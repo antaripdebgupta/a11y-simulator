@@ -9,6 +9,8 @@ import {
   type ToggleTabOrderPayload,
 } from '../shared/messages';
 import { meetsThreshold, type MinSeverity } from '../shared/constants';
+import { computeScore, type SeverityCounts } from '../shared/score';
+import type { ScanHistoryEntry } from '../shared/storage';
 
 const BADGE_COLORS = {
   safe: '#1f7a1f',
@@ -79,6 +81,70 @@ const resetBadge = async (tabId: number): Promise<void> => {
   await chrome.action.setBadgeText({ text, tabId });
 };
 
+const MAX_HISTORY_PER_URL = 10;
+
+async function updateScanHistory(
+  url: string,
+  count: number,
+  severityCounts: SeverityCounts,
+  score: number,
+  grade: string
+): Promise<void> {
+  try {
+    const stored = await chrome.storage.local.get('scanHistory');
+    const allHistory: ScanHistoryEntry[] = (stored.scanHistory as ScanHistoryEntry[]) ?? [];
+
+    const normUrl = normaliseHistoryUrl(url);
+
+    const newEntry: ScanHistoryEntry = {
+      url: normUrl,
+      timestamp: new Date().toISOString(),
+      violationCount: count,
+      severityCounts,
+      score,
+      grade,
+    };
+
+    const urlEntries = allHistory.filter((h) => h.url === normUrl);
+    const otherEntries = allHistory.filter((h) => h.url !== normUrl);
+
+    const last = urlEntries[0];
+    if (last && isDuplicateScan(last, newEntry)) {
+      last.timestamp = newEntry.timestamp;
+      await chrome.storage.local.set({
+        scanHistory: [last, ...urlEntries.slice(1), ...otherEntries],
+      });
+      return;
+    }
+
+    const updatedUrlEntries = [newEntry, ...urlEntries].slice(0, MAX_HISTORY_PER_URL);
+    await chrome.storage.local.set({
+      scanHistory: [...updatedUrlEntries, ...otherEntries],
+    });
+  } catch (err) {
+    console.warn('[A11y] updateScanHistory failed:', err);
+  }
+}
+
+function normaliseHistoryUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    return (u.origin + u.pathname).replace(/\/$/, '') || u.origin;
+  } catch {
+    return url;
+  }
+}
+
+function isDuplicateScan(existing: ScanHistoryEntry, incoming: ScanHistoryEntry): boolean {
+  return (
+    existing.violationCount === incoming.violationCount &&
+    existing.severityCounts.critical === incoming.severityCounts.critical &&
+    existing.severityCounts.serious === incoming.severityCounts.serious &&
+    existing.severityCounts.moderate === incoming.severityCounts.moderate &&
+    existing.severityCounts.minor === incoming.severityCounts.minor
+  );
+}
+
 const handleViolationMessage = async (
   message: Message<ViolationCountPayload>,
   sender: chrome.runtime.MessageSender
@@ -96,8 +162,12 @@ const handleViolationMessage = async (
   );
 
   const severityCounts = computeSeverityCounts(wcag);
+  const { score, grade, label } = computeScore(severityCounts);
   await chrome.storage.local.set({
     a11y_severity_counts: severityCounts,
+    a11y_score: score,
+    a11y_grade: grade,
+    a11y_score_label: label,
     a11y_best_practice_count: bestPractice.length,
     a11y_total_count: storedViolations.length,
   });
@@ -155,6 +225,7 @@ const handleAxeScanRequest = async (
     const wcagCount = wcag.length;
 
     const severityCounts = computeSeverityCounts(wcag);
+    const { score, grade, label } = computeScore(severityCounts);
 
     const prevStored = await chrome.storage.local.get('previousViolationCount');
     const prev =
@@ -165,6 +236,9 @@ const handleAxeScanRequest = async (
 
     await chrome.storage.local.set({
       a11y_severity_counts: severityCounts,
+      a11y_score: score,
+      a11y_grade: grade,
+      a11y_score_label: label,
       a11y_best_practice_count: bestPractice.length,
       a11y_total_count: filteredViolations.length,
       previousViolationCount: wcagCount,
@@ -172,6 +246,11 @@ const handleAxeScanRequest = async (
       [`violations_${tabId}`]: filteredViolations,
       [`violationCount_${tabId}`]: wcagCount,
     });
+
+    const tabUrl = tab?.url || '';
+    if (tabUrl) {
+      await updateScanHistory(tabUrl, wcagCount, severityCounts, score, grade);
+    }
 
     await updateBadge(tabId, wcagCount);
 
@@ -286,6 +365,12 @@ const processMessage = (
           `violationCount_${tabId}`,
           `violations_${tabId}`,
           'a11y_severity_counts',
+          'a11y_score',
+          'a11y_grade',
+          'a11y_score_label',
+          'a11y_best_practice_count',
+          'a11y_total_count',
+          'previousViolationCount',
         ]);
       }
     });
