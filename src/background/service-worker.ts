@@ -7,10 +7,12 @@ import {
   type RequestAxeScanPayload,
   type ViolationCountPayload,
   type ToggleTabOrderPayload,
+  type StartCrawlPayload,
 } from '../shared/messages';
 import { meetsThreshold, type MinSeverity } from '../shared/constants';
 import { computeScore, type SeverityCounts } from '../shared/score';
 import type { ScanHistoryEntry } from '../shared/storage';
+import { startCrawl, stopCrawl, getCrawlStatus } from './crawler';
 
 const BADGE_COLORS = {
   safe: '#1f7a1f',
@@ -314,6 +316,35 @@ const processMessage = (
   console.debug(
     `[Service Worker] Message received: type=${message.type}, sender tab=${sender.tab?.id}`
   );
+
+  if (message.type === MessageType.START_CRAWL) {
+    const payload = message.payload as StartCrawlPayload;
+    if (getCrawlStatus() === 'running') {
+      sendResponse({ error: 'Crawl already running' });
+      return true;
+    }
+    startCrawl(payload).catch((err) => {
+      chrome.runtime
+        .sendMessage({
+          type: MessageType.CRAWL_ERROR_PAGE,
+          payload: {
+            crawlId: 'init',
+            url: payload.startUrl,
+            error: String(err),
+            code: 'LOAD_FAILED',
+          },
+        })
+        .catch(() => {});
+    });
+    sendResponse({ started: true });
+    return true;
+  }
+
+  if (message.type === MessageType.STOP_CRAWL) {
+    stopCrawl();
+    sendResponse({ stopped: true });
+    return true;
+  }
 
   if (message.type === MessageType.REQUEST_AXE_SCAN) {
     void handleAxeScanRequest(message as Message<RequestAxeScanPayload>, sender)

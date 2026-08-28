@@ -1,0 +1,482 @@
+import type {
+  StartCrawlPayload,
+  CrawlProgressPayload,
+  CrawlCompletePayload,
+  CrawlErrorPagePayload,
+} from '../shared/messages';
+import type {
+  CrawlState,
+  CrawlPageResult,
+  CrawlViolationSummary,
+  CrawlSummary,
+  CrawlStatus,
+} from '../shared/crawl';
+import { computeScore, countsFromViolations } from '../shared/score';
+import { splitViolations } from '../shared/violation-utils';
+
+const PAGE_LOAD_TIMEOUT_MS = 15_000;
+const PAGE_SCAN_TIMEOUT_MS = 20_000;
+const BETWEEN_PAGES_DELAY_MS = 800;
+const MAX_QUEUE_SIZE = 50;
+let activeCrawl: CrawlState | null = null;
+let stopRequested = false;
+function generateCrawlId(): string {
+  return `crawl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function normaliseUrl(url: string, base: string): string | null {
+  try {
+    const u = new URL(url, base);
+    if (!['http:', 'https:'].includes(u.protocol)) return null;
+    // Strip fragment
+    u.hash = '';
+    // Normalise trailing slash (except root "/")
+    const path = u.pathname.endsWith('/') ? u.pathname.slice(0, -1) || '/' : u.pathname;
+    u.pathname = path;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+function isSameDomain(url: string, startUrl: string, includeSubdomains: boolean): boolean {
+  try {
+    const u = new URL(url);
+    const s = new URL(startUrl);
+    if (includeSubdomains) {
+      return u.hostname.endsWith(`.${s.hostname}`) || u.hostname === s.hostname;
+    }
+    return u.hostname === s.hostname;
+  } catch {
+    return false;
+  }
+}
+
+function matchesExcludePattern(url: string, patterns: string[]): boolean {
+  return patterns.some((p) => {
+    try {
+      return url.includes(p) || new RegExp(p).test(url);
+    } catch {
+      // Invalid regex — fall back to plain string match
+      return url.includes(p);
+    }
+  });
+}
+
+async function isAllowedByRobots(url: string): Promise<boolean> {
+  try {
+    const u = new URL(url);
+    const robotsUrl = `${u.origin}/robots.txt`;
+    const res = await fetch(robotsUrl, { signal: AbortSignal.timeout(5_000) });
+    if (!res.ok) return true; // No robots.txt — assume allowed
+
+    const text = await res.text();
+    const lines = text.split('\n').map((l) => l.trim().toLowerCase());
+
+    let applicable = false;
+    for (const line of lines) {
+      if (line.startsWith('user-agent:')) {
+        applicable = line.includes('*') || line.includes('a11y-simulator');
+      }
+      if (applicable && line.startsWith('disallow:')) {
+        const disallowed = line.slice('disallow:'.length).trim();
+        if (disallowed && u.pathname.startsWith(disallowed)) return false;
+      }
+    }
+    return true;
+  } catch {
+    return true; // Network error — assume allowed
+  }
+}
+
+async function extractLinks(tabId: number, baseUrl: string): Promise<string[]> {
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () =>
+        Array.from(document.querySelectorAll('a[href]')).map((a) => (a as HTMLAnchorElement).href),
+    });
+    const rawLinks: string[] = results?.[0]?.result ?? [];
+    return rawLinks
+      .map((link) => normaliseUrl(link, baseUrl))
+      .filter((u): u is string => u !== null);
+  } catch {
+    return [];
+  }
+}
+
+async function extractTitle(tabId: number): Promise<string> {
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => document.title || document.location.pathname,
+    });
+    return String(results?.[0]?.result ?? '');
+  } catch {
+    return '';
+  }
+}
+
+//Single-page scan
+async function scanPage(tabId: number, url: string, loadTimeMs: number): Promise<CrawlPageResult> {
+  const response = await new Promise<{ violations?: unknown[] }>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('TIMEOUT')), PAGE_SCAN_TIMEOUT_MS);
+    chrome.tabs.sendMessage(tabId, { type: 'REQUEST_AXE_SCAN' }, (res) => {
+      clearTimeout(timer);
+      if (chrome.runtime.lastError) {
+        reject(new Error(chrome.runtime.lastError.message ?? 'sendMessage failed'));
+      } else {
+        resolve(res as { violations?: unknown[] });
+      }
+    });
+  });
+
+  const rawViolations = response?.violations ?? [];
+
+  // Reuse the same split logic as regular scans so custom rules are included
+  const { wcag } = splitViolations(rawViolations as never);
+  const counts = countsFromViolations(wcag);
+  const { score, grade } = computeScore(counts);
+
+  type RawViolation = {
+    id: string;
+    impact?: string | null;
+    help?: string;
+    nodes?: unknown[];
+    tags?: string[];
+  };
+
+  const violationSummaries: CrawlViolationSummary[] = (wcag as RawViolation[]).map((v) => ({
+    ruleId: v.id,
+    impact: v.impact ?? 'unknown',
+    description: v.help ?? '',
+    nodeCount: Array.isArray(v.nodes) ? v.nodes.length : 0,
+    wcag: (v.tags ?? []).find((t: string) => /^wcag\d+$/.test(t)) ?? '',
+    level: (v.tags ?? []).find((t: string) => /^wcaa?$|^AA?A?$/.test(t)) ?? '',
+  }));
+
+  const title = await extractTitle(tabId);
+
+  return {
+    url,
+    title,
+    score,
+    grade,
+    violationCount: wcag.length,
+    severityCounts: counts,
+    violations: violationSummaries,
+    loadTimeMs,
+    error: null,
+  };
+}
+
+// Tab navigation
+function loadUrl(tabId: number, url: string): Promise<number> {
+  const startTime = Date.now();
+  return new Promise<number>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      chrome.tabs.onUpdated.removeListener(listener);
+      reject(new Error('LOAD_FAILED'));
+    }, PAGE_LOAD_TIMEOUT_MS);
+
+    const listener = (updatedTabId: number, changeInfo: { status?: string }) => {
+      if (updatedTabId !== tabId) return;
+      if (changeInfo.status === 'complete') {
+        clearTimeout(timer);
+        chrome.tabs.onUpdated.removeListener(listener);
+        resolve(Date.now() - startTime);
+      }
+    };
+
+    chrome.tabs.onUpdated.addListener(listener);
+    chrome.tabs.update(tabId, { url }).catch((err: Error) => {
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(listener);
+      reject(err);
+    });
+  });
+}
+
+// Event broadcasting
+function broadcastProgress(payload: CrawlProgressPayload): void {
+  chrome.runtime.sendMessage({ type: 'CRAWL_PROGRESS', payload }).catch(() => {
+    /* No side panel open — silently ignore */
+  });
+}
+
+function broadcastError(payload: CrawlErrorPagePayload): void {
+  chrome.runtime.sendMessage({ type: 'CRAWL_ERROR_PAGE', payload }).catch(() => {});
+}
+
+function broadcastComplete(payload: CrawlCompletePayload): void {
+  chrome.runtime.sendMessage({ type: 'CRAWL_COMPLETE', payload }).catch(() => {});
+}
+
+// Summary builder
+function buildSummary(
+  crawlId: string,
+  startUrl: string,
+  startedAt: string,
+  pages: CrawlPageResult[],
+  errors: CrawlErrorPagePayload[],
+  durationMs: number
+): CrawlSummary {
+  const successPages = pages.filter((p) => !p.error);
+  const scores = successPages.map((p) => p.score);
+
+  const avgScore = scores.length
+    ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
+    : 0;
+  const minScore = scores.length ? Math.min(...scores) : 0;
+  const maxScore = scores.length ? Math.max(...scores) : 0;
+  const minPage = successPages.find((p) => p.score === minScore);
+
+  // Count how many pages each rule appears on
+  const rulePageCount: Record<string, number> = {};
+  for (const page of successPages) {
+    const seen = new Set<string>();
+    for (const v of page.violations) {
+      if (!seen.has(v.ruleId)) {
+        rulePageCount[v.ruleId] = (rulePageCount[v.ruleId] ?? 0) + 1;
+        seen.add(v.ruleId);
+      }
+    }
+  }
+  const mostCommonRule = Object.entries(rulePageCount).sort(([, a], [, b]) => b - a)[0]?.[0] ?? '';
+
+  const aggregateCounts = {
+    critical: successPages.reduce((n, p) => n + p.severityCounts.critical, 0),
+    serious: successPages.reduce((n, p) => n + p.severityCounts.serious, 0),
+    moderate: successPages.reduce((n, p) => n + p.severityCounts.moderate, 0),
+    minor: successPages.reduce((n, p) => n + p.severityCounts.minor, 0),
+  };
+
+  // Compute site grade from the per-page average counts
+  const pageCount = Math.max(successPages.length, 1);
+  const { grade } = computeScore({
+    critical: Math.round(aggregateCounts.critical / pageCount),
+    serious: Math.round(aggregateCounts.serious / pageCount),
+    moderate: Math.round(aggregateCounts.moderate / pageCount),
+    minor: Math.round(aggregateCounts.minor / pageCount),
+  });
+
+  return {
+    crawlId,
+    startUrl,
+    startedAt,
+    finishedAt: new Date().toISOString(),
+    durationMs,
+    pagesScanned: successPages.length,
+    pagesErrored: errors.length,
+    avgScore,
+    minScore,
+    maxScore,
+    minScoreUrl: minPage?.url ?? '',
+    totalViolations: successPages.reduce((n, p) => n + p.violationCount, 0),
+    totalNodes: successPages.reduce(
+      (n, p) => n + p.violations.reduce((s, v) => s + v.nodeCount, 0),
+      0
+    ),
+    mostCommonRule,
+    siteGrade: grade,
+    severityCounts: aggregateCounts,
+  };
+}
+
+// Main crawl loop
+export async function startCrawl(
+  config: StartCrawlPayload,
+  onProgress?: (payload: CrawlProgressPayload) => void
+): Promise<void> {
+  if (activeCrawl?.status === 'running') {
+    throw new Error('A crawl is already running. Stop it first.');
+  }
+
+  stopRequested = false;
+  const crawlId = generateCrawlId();
+  const startedAt = new Date().toISOString();
+  const startTime = Date.now();
+
+  const visited = new Set<string>();
+  const queue: string[] = [];
+  const pages: CrawlPageResult[] = [];
+  const errors: CrawlErrorPagePayload[] = [];
+
+  // Validate + normalise the seed URL
+  const seedUrl = normaliseUrl(config.startUrl, config.startUrl);
+  if (!seedUrl) throw new Error(`Invalid start URL: ${config.startUrl}`);
+  queue.push(seedUrl);
+
+  // Check robots.txt for the seed domain upfront
+  if (config.respectRobotsTxt) {
+    const allowed = await isAllowedByRobots(seedUrl);
+    if (!allowed) throw new Error(`robots.txt disallows crawling ${seedUrl}`);
+  }
+
+  // Open a dedicated background tab — never steals focus
+  const tab = await chrome.tabs.create({ url: seedUrl, active: false, pinned: false });
+  const tabId = tab.id!;
+
+  activeCrawl = {
+    crawlId,
+    status: 'running',
+    config,
+    pages: [],
+    queue: [...queue],
+    visited: [],
+    errors: [],
+    startedAt,
+  };
+
+  // Persist state so the side panel can restore after an extension reload
+  await chrome.storage.local.set({ activeCrawl });
+
+  try {
+    while (queue.length > 0 && pages.length < config.maxPages) {
+      if (stopRequested) {
+        activeCrawl.status = 'stopped';
+        break;
+      }
+
+      const url = queue.shift()!;
+      if (visited.has(url)) continue;
+      visited.add(url);
+
+      // Broadcast "scanning" progress
+      const progressPayload: CrawlProgressPayload = {
+        crawlId,
+        pagesDone: pages.length,
+        pagesTotal: Math.min(visited.size + queue.length, config.maxPages),
+        currentUrl: url,
+        currentScore: 0,
+        currentGrade: '?',
+        currentCount: 0,
+        status: 'scanning',
+      };
+      broadcastProgress(progressPayload);
+      onProgress?.(progressPayload);
+
+      // Load the page
+      let loadTimeMs = 0;
+      try {
+        loadTimeMs = await loadUrl(tabId, url);
+        // Brief pause for the content script to finish injecting
+        await new Promise((r) => setTimeout(r, 500));
+      } catch (loadErr) {
+        const errMsg = String(loadErr).includes('LOAD_FAILED')
+          ? 'Page load timed out'
+          : `Page failed to load: ${String(loadErr)}`;
+        const errorPayload: CrawlErrorPagePayload = {
+          crawlId,
+          url,
+          error: errMsg,
+          code: 'LOAD_FAILED',
+        };
+        errors.push(errorPayload);
+        broadcastError(errorPayload);
+        pages.push({
+          url,
+          title: '',
+          score: 0,
+          grade: 'F',
+          violationCount: 0,
+          severityCounts: { critical: 0, serious: 0, moderate: 0, minor: 0 },
+          violations: [],
+          loadTimeMs: 0,
+          error: errMsg,
+        });
+        continue;
+      }
+
+      // Scan the page
+      let pageResult: CrawlPageResult;
+      try {
+        pageResult = await scanPage(tabId, url, loadTimeMs);
+      } catch (scanErr) {
+        const isTimeout = String(scanErr).includes('TIMEOUT');
+        const errMsg = isTimeout ? 'Scan timed out' : `Scan failed: ${String(scanErr)}`;
+        const code = isTimeout ? 'TIMEOUT' : 'SCAN_FAILED';
+        const errorPayload: CrawlErrorPagePayload = { crawlId, url, error: errMsg, code };
+        errors.push(errorPayload);
+        broadcastError(errorPayload);
+        pages.push({
+          url,
+          title: '',
+          score: 0,
+          grade: 'F',
+          violationCount: 0,
+          severityCounts: { critical: 0, serious: 0, moderate: 0, minor: 0 },
+          violations: [],
+          loadTimeMs,
+          error: errMsg,
+        });
+        continue;
+      }
+
+      pages.push(pageResult);
+
+      // Broadcast "done" progress for this page
+      broadcastProgress({
+        crawlId,
+        pagesDone: pages.length,
+        pagesTotal: Math.min(visited.size + queue.length, config.maxPages),
+        currentUrl: url,
+        currentScore: pageResult.score,
+        currentGrade: pageResult.grade,
+        currentCount: pageResult.violationCount,
+        status: 'done',
+      });
+
+      // Discover new links
+      if (pages.length < config.maxPages && !stopRequested) {
+        const links = await extractLinks(tabId, url);
+        for (const link of links) {
+          if (queue.length >= MAX_QUEUE_SIZE) break;
+          if (visited.has(link) || queue.includes(link)) continue;
+          if (!isSameDomain(link, seedUrl, config.includeSubdomains)) continue;
+          if (matchesExcludePattern(link, config.excludePatterns)) continue;
+          if (config.respectRobotsTxt) {
+            const allowed = await isAllowedByRobots(link);
+            if (!allowed) continue;
+          }
+          queue.push(link);
+        }
+      }
+
+      // Rate-limit — be polite to the target server
+      if (queue.length > 0) {
+        await new Promise((r) => setTimeout(r, BETWEEN_PAGES_DELAY_MS));
+      }
+    }
+  } finally {
+    // Always close the crawl tab, even if an unexpected error occurs
+    try {
+      await chrome.tabs.remove(tabId);
+    } catch {
+      /* Tab may have already been closed */
+    }
+
+    const durationMs = Date.now() - startTime;
+    const summary = buildSummary(crawlId, seedUrl, startedAt, pages, errors, durationMs);
+
+    // Persist the completed result so CrawlPanel can restore it after reopening
+    await chrome.storage.local.set({
+      lastCrawlResult: { summary, pages, errors, durationMs },
+      activeCrawl: null,
+    });
+    activeCrawl = null;
+
+    broadcastComplete({ crawlId, summary, pages, durationMs });
+  }
+}
+
+/** Request a graceful stop. The crawl loop will halt after the current page. */
+export function stopCrawl(): void {
+  stopRequested = true;
+  if (activeCrawl) activeCrawl.status = 'stopped';
+}
+
+/** Returns the current crawl lifecycle status. */
+export function getCrawlStatus(): CrawlStatus {
+  return activeCrawl?.status ?? 'idle';
+}

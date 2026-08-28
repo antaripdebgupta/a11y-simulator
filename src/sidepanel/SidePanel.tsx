@@ -41,8 +41,9 @@ import { ScoreBadge } from '../popup/components/ScoreBadge';
 import { computeScore } from '../shared/score';
 import { computeSeverityCounts } from '../shared/violation-utils';
 import type { ScanHistoryEntry } from '../shared/storage';
+import { CrawlPanel } from './components/CrawlPanel';
 
-type ActiveTab = 'violations' | 'aria-tree' | 'checklist' | 'score';
+type ActiveTab = 'violations' | 'aria-tree' | 'checklist' | 'score' | 'crawl';
 type ImpactFilter =
   | 'All'
   | 'Critical'
@@ -926,6 +927,17 @@ export const SidePanel: React.FC = () => {
           >
             Score
           </button>
+          <button
+            className={`sidepanel__tab${activeTab === 'crawl' ? ' sidepanel__tab--active' : ''}`}
+            role="tab"
+            aria-selected={activeTab === 'crawl'}
+            aria-controls="panel-crawl"
+            id="tab-crawl"
+            onClick={() => setActiveTab('crawl')}
+            type="button"
+          >
+            Crawl
+          </button>
         </nav>
 
         <section
@@ -1465,6 +1477,16 @@ export const SidePanel: React.FC = () => {
               )}
             </div>
           </div>
+        </section>
+
+        <section
+          id="panel-crawl"
+          role="tabpanel"
+          aria-labelledby="tab-crawl"
+          hidden={activeTab !== 'crawl'}
+          className="sidepanel__panel"
+        >
+          <CrawlPanel />
         </section>
       </div>
     </ErrorBoundary>

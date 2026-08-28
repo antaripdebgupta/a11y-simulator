@@ -1,3 +1,5 @@
+import type { CrawlPageResult, CrawlSummary } from './crawl';
+
 export enum MessageType {
   POPUP_OPENED = 'POPUP_OPENED',
   SIDEPANEL_OPENED = 'SIDEPANEL_OPENED',
@@ -12,9 +14,7 @@ export enum MessageType {
   TOGGLE_KEYBOARD_ONLY = 'TOGGLE_KEYBOARD_ONLY',
   TOGGLE_FOCUS_INDICATORS = 'TOGGLE_FOCUS_INDICATORS',
   TOGGLE_READING_ORDER = 'TOGGLE_READING_ORDER',
-  /** Scroll to and flash a red outline on an element by CSS selector */
   HIGHLIGHT_ELEMENT = 'HIGHLIGHT_ELEMENT',
-  /** Request a serialised ARIA/accessibility tree of the active page */
   REQUEST_ARIA_TREE = 'REQUEST_ARIA_TREE',
   REQUEST_READING_ORDER_STATS = 'REQUEST_READING_ORDER_STATS',
   RESET_ALL_FEATURES = 'RESET_ALL_FEATURES',
@@ -23,6 +23,11 @@ export enum MessageType {
   AUTO_RESCAN_STARTED = 'AUTO_RESCAN_STARTED',
   AUTO_RESCAN_COMPLETE = 'AUTO_RESCAN_COMPLETE',
   REQUEST_LATEST_RESULTS = 'REQUEST_LATEST_RESULTS',
+  START_CRAWL = 'START_CRAWL',
+  STOP_CRAWL = 'STOP_CRAWL',
+  CRAWL_PROGRESS = 'CRAWL_PROGRESS',
+  CRAWL_COMPLETE = 'CRAWL_COMPLETE',
+  CRAWL_ERROR_PAGE = 'CRAWL_ERROR_PAGE',
 }
 
 export interface ScanErrorPayload {
@@ -79,9 +84,7 @@ export type ColourBlindMode =
   | 'achromatopsia';
 
 export interface HighlightElementPayload {
-  /** Valid CSS selector string for the element to highlight */
   selector?: string;
-  /** Multiple CSS selectors to highlight simultaneously */
   selectors?: string[];
 }
 
@@ -92,11 +95,9 @@ export interface RequestAriaTreePayload {
 export interface AriaTreeNode {
   tagName: string;
   role: string;
-  /** Computed accessible name (aria-label / text content / alt …) */
   name: string;
   depth: number;
   hasIssue: boolean;
-  /** CSS selector path usable to re-locate this element for highlighting */
   selector: string;
   children: AriaTreeNode[];
 }
@@ -108,4 +109,38 @@ export interface EnrichedAxeNode {
   componentName?: string | null;
   componentFramework?: ComponentFramework | null;
   componentFile?: string | null;
+}
+
+export interface StartCrawlPayload {
+  startUrl: string;
+  maxPages: number;
+  sameDomainOnly: boolean;
+  includeSubdomains: boolean;
+  respectRobotsTxt: boolean;
+  excludePatterns: string[];
+}
+
+export interface CrawlProgressPayload {
+  crawlId: string;
+  pagesDone: number;
+  pagesTotal: number;
+  currentUrl: string;
+  currentScore: number;
+  currentGrade: string;
+  currentCount: number;
+  status: 'scanning' | 'queued' | 'done';
+}
+
+export interface CrawlCompletePayload {
+  crawlId: string;
+  summary: CrawlSummary;
+  pages: CrawlPageResult[];
+  durationMs: number;
+}
+
+export interface CrawlErrorPagePayload {
+  crawlId: string;
+  url: string;
+  error: string;
+  code: 'TIMEOUT' | 'CSP' | 'LOAD_FAILED' | 'SCAN_FAILED' | 'BLOCKED';
 }
