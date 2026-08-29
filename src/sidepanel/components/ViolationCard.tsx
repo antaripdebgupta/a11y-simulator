@@ -2,6 +2,7 @@ import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import type { Result } from 'axe-core';
 import { MessageType } from '../../shared/messages';
 import { sendToActiveTab } from '../../shared/messaging';
+import { getCodeFix, hasCodeFix, type FixContext } from '../../shared/code-fixes';
 
 interface ViolationCardProps {
   violation: Result;
@@ -119,6 +120,9 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation, isNeeds
   const impact = violation.impact ?? 'minor';
   const impactStyle: ImpactStyle = IMPACT_STYLES[impact] ?? FALLBACK_IMPACT_STYLE;
 
+  const [showFix, setShowFix] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'copied'>('idle');
+
   const wcagLevel = useMemo(() => {
     const tags = violation.tags || [];
     if (tags.includes('wcag2aaa')) return 'AAA';
@@ -127,6 +131,65 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation, isNeeds
     if (tags.includes('wcag2a')) return 'A';
     return 'best-practice';
   }, [violation.tags]);
+
+  const firstNode = violation.nodes?.[0];
+
+  const fixContext: FixContext = useMemo(() => {
+    return {
+      outerHTML: firstNode?.html?.slice(0, 300) ?? '',
+      selector: String(firstNode?.target?.[0] ?? ''),
+      impact: violation.impact ?? '',
+      contrastRatio:
+        (firstNode?.any?.find((c: { id: string; data?: Record<string, unknown> }) =>
+          ['color-contrast', 'color-contrast-enhanced'].includes(c.id)
+        )?.data?.contrastRatio as number) ?? null,
+      fgColor:
+        (firstNode?.any?.find((c: { id: string; data?: Record<string, unknown> }) =>
+          ['color-contrast', 'color-contrast-enhanced'].includes(c.id)
+        )?.data?.fgColor as string) ?? null,
+      bgColor:
+        (firstNode?.any?.find((c: { id: string; data?: Record<string, unknown> }) =>
+          ['color-contrast', 'color-contrast-enhanced'].includes(c.id)
+        )?.data?.bgColor as string) ?? null,
+      expectedContrastRatio:
+        (firstNode?.any?.find((c: { id: string; data?: Record<string, unknown> }) =>
+          ['color-contrast', 'color-contrast-enhanced'].includes(c.id)
+        )?.data?.expectedContrastRatio as string) ?? null,
+      labelFor: (() => {
+        const html = firstNode?.html ?? '';
+        const m = html.match(/for=["']([^"']*)["']/);
+        return m?.[1] ?? undefined;
+      })(),
+      tagName: (() => {
+        const m = (firstNode?.html ?? '').match(/^<([a-z][a-z0-9-]*)/i);
+        return m?.[1]?.toLowerCase();
+      })(),
+      inputType: (() => {
+        const m = (firstNode?.html ?? '').match(/type=["']([^"']*)["']/i);
+        return m?.[1];
+      })(),
+    };
+  }, [firstNode, violation.impact]);
+
+  const fix = useMemo(() => {
+    if (!hasCodeFix(violation.id)) return null;
+    try {
+      return getCodeFix(violation.id, fixContext);
+    } catch {
+      return null;
+    }
+  }, [violation.id, fixContext]);
+
+  const handleCopy = useCallback(() => {
+    if (!fix) return;
+    navigator.clipboard
+      .writeText(fix.code)
+      .then(() => {
+        setCopyState('copied');
+        setTimeout(() => setCopyState('idle'), 2000);
+      })
+      .catch(() => {});
+  }, [fix]);
 
   const allSelectors = useMemo((): string[] => {
     return (violation.nodes || [])
@@ -287,16 +350,72 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation, isNeeds
         </p>
       )}
 
+      {fix && (
+        <div className="violation-fix">
+          <button
+            className="violation-fix__toggle"
+            aria-expanded={showFix}
+            onClick={() => setShowFix((v) => !v)}
+            type="button"
+          >
+            <span className="violation-fix__chevron" aria-hidden="true">
+              {showFix ? '▾' : '▸'}
+            </span>
+            How to fix
+          </button>
+
+          {showFix && (
+            <div
+              className="violation-fix__body"
+              role="region"
+              aria-label={`Fix suggestion for ${violation.id}`}
+            >
+              <p className="violation-fix__explanation">{fix.explanation}</p>
+
+              <div className="violation-fix__code-wrap">
+                <div className="violation-fix__code-header">
+                  <span className="violation-fix__lang">{fix.language}</span>
+                  <button
+                    className={`violation-fix__copy ${copyState === 'copied' ? 'is-copied' : ''}`}
+                    onClick={handleCopy}
+                    type="button"
+                    aria-label={
+                      copyState === 'copied' ? 'Code copied to clipboard' : 'Copy fix to clipboard'
+                    }
+                  >
+                    {copyState === 'copied' ? '✓ Copied' : 'Copy'}
+                  </button>
+                </div>
+                <pre className="violation-fix__pre">
+                  <code>{fix.code}</code>
+                </pre>
+              </div>
+
+              <a
+                href={fix.docsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="violation-fix__docs"
+              >
+                WCAG docs ↗
+              </a>
+            </div>
+          )}
+        </div>
+      )}
+
       <footer className="violation-card__footer">
-        <a
-          href={violation.helpUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="violation-card__learn-more"
-          aria-label={`Learn more about ${violation.id} violation`}
-        >
-          Learn more ↗
-        </a>
+        {!fix && (
+          <a
+            href={violation.helpUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="violation-card__learn-more"
+            aria-label={`Learn more about ${violation.id} violation`}
+          >
+            Learn more ↗
+          </a>
+        )}
 
         {firstSelector && (
           <>

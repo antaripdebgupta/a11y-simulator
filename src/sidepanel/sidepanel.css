@@ -2554,3 +2554,113 @@ body {
   color: var(--color-text-primary);
   cursor: pointer;
 }
+
+/* How to fix section */
+.violation-fix {
+  margin-top: 6px;
+}
+.violation-fix__toggle {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 500;
+  color: #1a73e8;
+  padding: 3px 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transition: opacity 0.15s;
+}
+.violation-fix__toggle:hover {
+  opacity: 0.75;
+}
+.violation-fix__toggle:focus-visible {
+  outline: 2px solid #1a73e8;
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.violation-fix__chevron {
+  font-size: 10px;
+}
+
+.violation-fix__body {
+  margin-top: 6px;
+  background: var(--color-background-secondary);
+  border-radius: var(--border-radius-md);
+  overflow: hidden;
+}
+.violation-fix__explanation {
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+  padding: 8px 10px 0;
+}
+.violation-fix__code-wrap {
+  margin: 6px 0 0;
+}
+.violation-fix__code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  background: var(--color-background-primary);
+  border-top: 0.5px solid var(--color-border-tertiary);
+  border-bottom: 0.5px solid var(--color-border-tertiary);
+}
+.violation-fix__lang {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.violation-fix__copy {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 10px;
+  border: 0.5px solid var(--color-border-secondary);
+  border-radius: 4px;
+  background: var(--color-background-primary);
+  color: #1a73e8;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.violation-fix__copy:hover {
+  background: #eff6ff;
+  border-color: #1a73e8;
+}
+.violation-fix__copy.is-copied {
+  color: #16a34a;
+  border-color: #16a34a;
+  background: #f0fdf4;
+}
+.violation-fix__copy:focus-visible {
+  outline: 2px solid #1a73e8;
+  outline-offset: 2px;
+}
+.violation-fix__pre {
+  margin: 0;
+  padding: 10px;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  line-height: 1.6;
+  color: var(--color-text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: auto;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.violation-fix__docs {
+  display: inline-block;
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  padding: 6px 10px;
+  text-decoration: none;
+}
+.violation-fix__docs:hover {
+  color: #1a73e8;
+  text-decoration: underline;
+}
