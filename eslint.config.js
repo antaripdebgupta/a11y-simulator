@@ -21,6 +21,8 @@ export default [
         },
       },
       globals: {
+        __BUILD_TARGET__: 'readonly',
+        browser: 'readonly',
         chrome: 'readonly',
         console: 'readonly',
         process: 'readonly',

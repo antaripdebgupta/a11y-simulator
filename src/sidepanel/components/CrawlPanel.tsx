@@ -9,6 +9,8 @@ import type { CrawlPageResult, CrawlSummary } from '../../shared/crawl';
 import { MessageType } from '../../shared/messages';
 import { exportVpat } from '../../popup/utils/exportVpat';
 
+import { IS_FIREFOX } from '../../shared/platform';
+
 type CrawlPhase = 'config' | 'running' | 'complete' | 'error';
 
 export const CrawlPanel: React.FC = () => {
@@ -140,8 +142,18 @@ export const CrawlPanel: React.FC = () => {
     return true;
   }, [startUrl, maxPages]);
 
-  const handleStart = useCallback(() => {
+  const handleStart = useCallback(async () => {
     if (!validate()) return;
+
+    // Wake up service worker before sending crawl message
+    // (Firefox SW may have been terminated)
+    try {
+      await chrome.runtime.sendMessage({ type: 'PING_SW' });
+    } catch {
+      // SW was dead — it will restart on the message, wait for it
+      await new Promise((r) => setTimeout(r, IS_FIREFOX ? 1000 : 100));
+    }
+
     const excludePatterns = excludeInput
       .split('\n')
       .map((s) => s.trim())
@@ -164,15 +176,35 @@ export const CrawlPanel: React.FC = () => {
     startTimeRef.current = Date.now();
     setPhase('running');
 
-    chrome.runtime
-      .sendMessage({
-        type: MessageType.START_CRAWL,
-        payload,
-      })
-      .catch(() => {
-        setPhase('error');
-        setConfigError('Failed to start crawl — try reloading the extension');
-      });
+    const maxAttempts = IS_FIREFOX ? 4 : 2;
+    let started = false;
+    let lastErrMessage = '';
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        const response = await chrome.runtime.sendMessage({
+          type: MessageType.START_CRAWL,
+          payload,
+        });
+        if (response?.error) {
+          setConfigError(response.error as string);
+          setPhase('config');
+          return;
+        }
+        started = true;
+        break;
+      } catch (err) {
+        lastErrMessage = err instanceof Error ? err.message : String(err);
+        if (attempt < maxAttempts - 1) {
+          await new Promise((r) => setTimeout(r, (attempt + 1) * 600));
+        }
+      }
+    }
+
+    if (!started) {
+      setPhase('error');
+      setConfigError(`Failed to start crawl — ${lastErrMessage || 'please try again.'}`);
+    }
   }, [validate, startUrl, maxPages, sameDomain, subdomains, robots, excludeInput]);
 
   const handleStop = useCallback(() => {

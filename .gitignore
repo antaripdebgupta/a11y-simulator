@@ -1,5 +1,7 @@
 node_modules
 dist
+dist-chrome
+dist-firefox
 build
 .DS_Store
 *.log
@@ -24,3 +26,7 @@ coverage
 *.njsproj
 *.sln
 *.sw?
+
+a11y-simulator-chrome-v*.zip
+a11y-simulator-firefox-v*.zip
+*.zip

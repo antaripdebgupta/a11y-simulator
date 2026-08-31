@@ -1,8 +1,9 @@
-import type {
-  StartCrawlPayload,
-  CrawlProgressPayload,
-  CrawlCompletePayload,
-  CrawlErrorPagePayload,
+import {
+  MessageType,
+  type StartCrawlPayload,
+  type CrawlProgressPayload,
+  type CrawlCompletePayload,
+  type CrawlErrorPagePayload,
 } from '../shared/messages';
 import type {
   CrawlState,
@@ -13,13 +14,85 @@ import type {
 } from '../shared/crawl';
 import { computeScore, countsFromViolations } from '../shared/score';
 import { splitViolations } from '../shared/violation-utils';
+import { IS_FIREFOX } from '../shared/platform';
 
 const PAGE_LOAD_TIMEOUT_MS = 15_000;
-const PAGE_SCAN_TIMEOUT_MS = 20_000;
+const PAGE_SCAN_TIMEOUT_MS = 30_000;
 const BETWEEN_PAGES_DELAY_MS = 800;
 const MAX_QUEUE_SIZE = 50;
 let activeCrawl: CrawlState | null = null;
 let stopRequested = false;
+
+async function waitForContentScript(tabId: number, timeoutMs: number = 8000): Promise<void> {
+  const start = Date.now();
+  const POLL_INTERVAL = 300;
+
+  while (Date.now() - start < timeoutMs) {
+    const alive = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => resolve(false), 600);
+      chrome.tabs.sendMessage(tabId, { type: 'PING' }, () => {
+        clearTimeout(timer);
+        resolve(!chrome.runtime.lastError);
+      });
+    });
+
+    if (alive) return;
+
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        files: ['content/index.js'],
+      });
+    } catch {
+      /* ignore — may already be injecting */
+    }
+
+    await new Promise((r) => setTimeout(r, POLL_INTERVAL));
+  }
+
+  throw new Error('Content script did not become ready within timeout');
+}
+
+async function sendScanMessageWithRetry(
+  tabId: number,
+  maxAttempts: number = IS_FIREFOX ? 3 : 2
+): Promise<{ violations?: unknown[] }> {
+  let lastError: Error = new Error('SCAN_FAILED');
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      const response = await new Promise<{ violations?: unknown[] }>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('TIMEOUT')), PAGE_SCAN_TIMEOUT_MS);
+        chrome.tabs.sendMessage(
+          tabId,
+          { type: MessageType.REQUEST_AXE_SCAN, payload: { tabId } },
+          (res) => {
+            clearTimeout(timer);
+            if (chrome.runtime.lastError) {
+              reject(new Error(chrome.runtime.lastError.message));
+            } else {
+              resolve(res as { violations?: unknown[] });
+            }
+          }
+        );
+      });
+      return response;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      const isConnErr =
+        String(err).includes('Could not establish connection') ||
+        String(err).includes('Receiving end does not exist');
+
+      if (isConnErr && attempt < maxAttempts - 1) {
+        // One more wait + retry
+        await new Promise((r) => setTimeout(r, IS_FIREFOX ? 800 : 500));
+        continue;
+      }
+    }
+  }
+  throw lastError;
+}
+
 function generateCrawlId(): string {
   return `crawl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -119,17 +192,8 @@ async function extractTitle(tabId: number): Promise<string> {
 
 //Single-page scan
 async function scanPage(tabId: number, url: string, loadTimeMs: number): Promise<CrawlPageResult> {
-  const response = await new Promise<{ violations?: unknown[] }>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('TIMEOUT')), PAGE_SCAN_TIMEOUT_MS);
-    chrome.tabs.sendMessage(tabId, { type: 'REQUEST_AXE_SCAN' }, (res) => {
-      clearTimeout(timer);
-      if (chrome.runtime.lastError) {
-        reject(new Error(chrome.runtime.lastError.message ?? 'sendMessage failed'));
-      } else {
-        resolve(res as { violations?: unknown[] });
-      }
-    });
-  });
+  // Use retry-aware send
+  const response = await sendScanMessageWithRetry(tabId);
 
   const rawViolations = response?.violations ?? [];
 
@@ -360,8 +424,6 @@ export async function startCrawl(
       let loadTimeMs = 0;
       try {
         loadTimeMs = await loadUrl(tabId, url);
-        // Brief pause for the content script to finish injecting
-        await new Promise((r) => setTimeout(r, 500));
       } catch (loadErr) {
         const errMsg = String(loadErr).includes('LOAD_FAILED')
           ? 'Page load timed out'
@@ -384,6 +446,29 @@ export async function startCrawl(
           violations: [],
           loadTimeMs: 0,
           error: errMsg,
+        });
+        continue;
+      }
+
+      try {
+        await waitForContentScript(tabId, IS_FIREFOX ? 15000 : 6000);
+      } catch {
+        errors.push({
+          crawlId,
+          url,
+          code: 'SCAN_FAILED',
+          error: 'Content script did not initialise in time',
+        });
+        pages.push({
+          url,
+          title: '',
+          score: 0,
+          grade: 'F',
+          violationCount: 0,
+          severityCounts: { critical: 0, serious: 0, moderate: 0, minor: 0 },
+          violations: [],
+          loadTimeMs: 0,
+          error: 'Content script timeout',
         });
         continue;
       }

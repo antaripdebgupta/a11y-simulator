@@ -11,6 +11,7 @@ import { ToggleSwitch } from './components/ToggleSwitch';
 import { ViolationBadge } from './components/ViolationBadge';
 import { ColourBlindPicker } from './components/ColourBlindPicker';
 import { SeverityBreakdown } from './components/SeverityBreakdown';
+import { IS_FIREFOX, openSidePanel } from '../shared/platform';
 
 import { exportAsJSON, exportAsCSV, exportAsCompact } from './utils/exportReport';
 import { ContrastChecker } from './components/ContrastChecker';
@@ -354,6 +355,68 @@ export const Popup: React.FC = () => {
   const [scanError, setScanError] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
 
+  const triggerScan = useCallback(async (tabId: number): Promise<void> => {
+    const MAX_ATTEMPTS = IS_FIREFOX ? 3 : 1;
+    const RETRY_DELAY = 800;
+
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      try {
+        await chrome.tabs.sendMessage(tabId, {
+          type: MessageType.REQUEST_AXE_SCAN,
+        });
+        return;
+      } catch (err) {
+        const isConn =
+          String(err).includes('Could not establish connection') ||
+          String(err).includes('Receiving end does not exist');
+        if (isConn && attempt < MAX_ATTEMPTS - 1) {
+          await new Promise((r) => setTimeout(r, RETRY_DELAY));
+          continue;
+        }
+        throw err;
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const checkConnection = async () => {
+      const maxAttempts = IS_FIREFOX ? 3 : 1;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        try {
+          const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          if (!tab?.id || tab.id <= 0) {
+            setConnected(false);
+            return;
+          }
+
+          const response = await new Promise<{ alive?: boolean } | undefined>((resolve) => {
+            const timer = setTimeout(() => resolve(undefined), 800);
+            chrome.tabs.sendMessage(tab.id!, { type: 'PING' }, (res) => {
+              clearTimeout(timer);
+              resolve(chrome.runtime.lastError ? undefined : res);
+            });
+          });
+          if (response?.alive === true) {
+            setConnected(true);
+            return;
+          }
+        } catch {
+          // Retry
+        }
+        if (attempt < maxAttempts - 1) {
+          await new Promise((r) => setTimeout(r, 300));
+        }
+      }
+      setConnected(false);
+    };
+
+    void checkConnection();
+
+    const onStorageChange = () => void checkConnection();
+    chrome.storage.onChanged.addListener(onStorageChange);
+    return () => chrome.storage.onChanged.removeListener(onStorageChange);
+  }, []);
+
   useEffect(() => {
     const init = async (): Promise<void> => {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -374,7 +437,12 @@ export const Popup: React.FC = () => {
         'intervalScanEnabled',
         'intervalScanSeconds',
       ];
-      const localKeys = ['previousViolationCount', 'lastDeltaDirection', 'a11y_severity_counts'];
+      const localKeys = [
+        'previousViolationCount',
+        'lastDeltaDirection',
+        'a11y_severity_counts',
+        'a11y_violation_count',
+      ];
       if (activeTabId !== null) {
         localKeys.push(`violationCount_${activeTabId}`);
       }
@@ -433,18 +501,29 @@ export const Popup: React.FC = () => {
             : DEFAULT_SETTINGS.intervalScanSeconds,
       });
 
-      // Populate the count immediately from the last persisted scan result
-      if (activeTabId !== null) {
+      let hasCachedCount = false;
+      if (stored.a11y_violation_count !== undefined) {
+        setViolationCount(stored.a11y_violation_count as number);
+        hasCachedCount = true;
+      } else if (activeTabId !== null) {
         const cached = stored[`violationCount_${activeTabId}`];
         if (typeof cached === 'number' && Number.isFinite(cached)) {
           setViolationCount(Math.max(0, Math.trunc(cached)));
+          hasCachedCount = true;
         }
       }
 
-      // Confirm background service worker is reachable
-      chrome.runtime.sendMessage({ type: MessageType.POPUP_OPENED } as Message, () => {
-        setConnected(!chrome.runtime.lastError);
-      });
+      // Firefox auto-scan trigger — only run if no cached results exist
+      if (activeTabId !== null && !hasCachedCount) {
+        if (IS_FIREFOX) {
+          await new Promise((r) => setTimeout(r, 600));
+        }
+        try {
+          await triggerScan(activeTabId);
+        } catch {
+          /* ignore scan error on popup open */
+        }
+      }
     };
 
     void init();
@@ -468,7 +547,8 @@ export const Popup: React.FC = () => {
         setScanError(null);
         const payload = message.payload as ViolationCountPayload | undefined;
         if (typeof payload?.count === 'number' && Number.isFinite(payload.count)) {
-          setViolationCount(Math.max(0, Math.trunc(payload.count)));
+          const newCount = Math.max(0, Math.trunc(payload.count));
+          setViolationCount((prev) => (newCount === 0 && prev > 0 ? prev : newCount));
         }
       }
     };
@@ -480,6 +560,12 @@ export const Popup: React.FC = () => {
       areaName: string
     ) => {
       if (areaName === 'local') {
+        if (
+          changes.a11y_violation_count &&
+          typeof changes.a11y_violation_count.newValue === 'number'
+        ) {
+          setViolationCount(changes.a11y_violation_count.newValue);
+        }
         if (changes.previousViolationCount) {
           setPreviousViolationCount(
             changes.previousViolationCount.newValue !== undefined &&
@@ -531,7 +617,7 @@ export const Popup: React.FC = () => {
       chrome.runtime.onMessage.removeListener(handleMessage);
       chrome.storage.onChanged.removeListener(handleStorageChange);
     };
-  }, []);
+  }, [triggerScan]);
 
   useEffect(() => {
     if (!exportDropdownOpen) return;
@@ -585,22 +671,20 @@ export const Popup: React.FC = () => {
     setContentScriptMissing(!sent);
   }, []);
 
-  const handleOpenReport = useCallback(async (): Promise<void> => {
+  const handleOpenPanel = useCallback(async () => {
     try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (tab?.windowId !== undefined) {
-        await chrome.sidePanel.open({ windowId: tab.windowId });
-      }
-    } catch (error) {
-      console.warn('[Popup] Failed to open side panel:', error);
-      chrome.runtime.sendMessage({ type: MessageType.SIDEPANEL_OPENED } as Message, () => {
-        if (chrome.runtime.lastError) {
-          console.warn(
-            '[Popup] Background fallback also failed:',
-            chrome.runtime.lastError.message
-          );
-        }
+      const [tab] = await chrome.tabs.query({
+        active: true,
+        currentWindow: true,
       });
+      if (tab?.id) await openSidePanel(tab.id);
+    } catch (err) {
+      console.warn('[A11y] Could not open panel:', err);
+    }
+    if (IS_FIREFOX) {
+      setTimeout(() => window.close(), 150);
+    } else {
+      window.close();
     }
   }, []);
 
@@ -835,6 +919,11 @@ export const Popup: React.FC = () => {
               value={featureState.colourBlindMode}
               onChange={(mode) => void handleColourBlindChange(mode)}
             />
+            {IS_FIREFOX && (
+              <p className="firefox-cb-note">
+                Firefox uses CSS approximation — colours are less precise than Chrome.
+              </p>
+            )}
           </section>
 
           {scanError && (
@@ -1015,8 +1104,8 @@ export const Popup: React.FC = () => {
 
       <footer className="popup-footer">
         <div className="footer-layout">
-          <button type="button" className="open-report-btn" onClick={() => void handleOpenReport()}>
-            Open Full Report
+          <button type="button" className="open-report-btn" onClick={handleOpenPanel}>
+            {IS_FIREFOX ? 'Open Sidebar' : 'Open Full Report'}
           </button>
 
           <div className="footer-actions">

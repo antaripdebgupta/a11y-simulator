@@ -539,8 +539,33 @@ export const SidePanel: React.FC = () => {
     };
 
     chrome.runtime.onMessage.addListener(listener);
+
+    const handleStorageChange = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string
+    ) => {
+      if (areaName === 'local') {
+        chrome.tabs
+          .query({ active: true, currentWindow: true })
+          .then(([tab]) => {
+            const tabId = tab?.id;
+            if (typeof tabId === 'number' && tabId > 0) {
+              const key = `violations_${tabId}`;
+              if (changes[key] && Array.isArray(changes[key].newValue)) {
+                setViolations(changes[key].newValue as Result[]);
+                setScanTime(new Date());
+                setIsScanning(false);
+              }
+            }
+          })
+          .catch(() => {});
+      }
+    };
+    chrome.storage.onChanged.addListener(handleStorageChange);
+
     return () => {
       chrome.runtime.onMessage.removeListener(listener);
+      chrome.storage.onChanged.removeListener(handleStorageChange);
     };
   }, []);
 

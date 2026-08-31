@@ -58,7 +58,24 @@ const logViolationRules = (violations: Result[]): void => {
 
 // Injects axe-core into the ISOLATED world of the given tab then runs a WCAG scan.
 
+const activeTabScans = new Map<number, Promise<Result[]>>();
+
 export const runAxeScanForTab = async (tabId: number): Promise<Result[]> => {
+  if (activeTabScans.has(tabId)) {
+    console.debug(`[Axe Runner] Scan already in progress for tab ${tabId}, reusing active scan`);
+    return activeTabScans.get(tabId)!;
+  }
+
+  const scanPromise = _doRunAxeScanForTab(tabId);
+  activeTabScans.set(tabId, scanPromise);
+  try {
+    return await scanPromise;
+  } finally {
+    activeTabScans.delete(tabId);
+  }
+};
+
+const _doRunAxeScanForTab = async (tabId: number): Promise<Result[]> => {
   if (!isValidTabId(tabId) || !chrome.scripting?.executeScript) {
     console.error('[Axe Runner] Invalid tab ID or missing scripting API');
     return [];

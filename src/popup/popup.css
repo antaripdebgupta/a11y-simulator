@@ -1408,3 +1408,10 @@ input:focus-visible {
 .score-and-severity .severity-breakdown {
   flex: 1;
 }
+
+.firefox-cb-note {
+  font-size: 10px;
+  color: var(--color-text-tertiary);
+  padding: 0 14px 8px;
+  line-height: 1.5;
+}

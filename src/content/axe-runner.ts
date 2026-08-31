@@ -3,6 +3,7 @@ import { MessageType, type Message, type RequestAxeScanPayload } from '../shared
 import { detectComponent, type ComponentInfo } from './component-detector';
 import { getCssPath as generateSelector } from './aria-tree';
 import { buildSyntheticViolation } from '../shared/violation-utils';
+import { IS_FIREFOX } from '../shared/platform';
 
 interface AxeScanResponse {
   violations?: Result[];
@@ -912,20 +913,39 @@ function overrideLandmarkSeverities(violations: Result[]): void {
   });
 }
 
-export const requestAxeScanForCurrentTab = async (): Promise<Result[]> => {
+let _activeScanPromise: Promise<Result[]> | null = null;
+
+export const requestAxeScanForCurrentTab = async (tabId?: number): Promise<Result[]> => {
+  if (_activeScanPromise) {
+    console.debug('[Content/Axe] Scan already in progress, waiting for active scan');
+    return _activeScanPromise;
+  }
+
+  _activeScanPromise = _doScan(tabId);
+  try {
+    return await _activeScanPromise;
+  } finally {
+    _activeScanPromise = null;
+  }
+};
+
+const _doScan = async (passedTabId?: number): Promise<Result[]> => {
   try {
     console.debug('[Content/Axe] Requesting scan from background');
     chrome.runtime.sendMessage({ type: MessageType.SCAN_STARTED }).catch(() => {});
 
     const message: Message<RequestAxeScanPayload> = {
       type: MessageType.REQUEST_AXE_SCAN,
+      ...(passedTabId ? { payload: { tabId: passedTabId } } : {}),
     };
+
+    const SCAN_TIMEOUT_MS = IS_FIREFOX ? 30_000 : 15_000;
 
     let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
     const timeoutPromise = new Promise<never>((_, reject) => {
       timeoutTimer = setTimeout(() => {
-        reject(new Error('Scan timed out after 15 seconds'));
-      }, 15000);
+        reject(new Error(`Scan timed out after ${SCAN_TIMEOUT_MS / 1000} seconds`));
+      }, SCAN_TIMEOUT_MS);
     });
 
     const scanPromise = chrome.runtime.sendMessage(message) as Promise<AxeScanResponse | undefined>;
@@ -938,7 +958,7 @@ export const requestAxeScanForCurrentTab = async (): Promise<Result[]> => {
     }
 
     const violations = toResultArray(response?.violations);
-    const tabId = response?.tabId;
+    const targetTabId = response?.tabId ?? passedTabId;
     console.debug(`[Content/Axe] Received ${violations.length} violations`);
 
     const enriched = enrichViolationsWithComponents(violations);
@@ -1065,14 +1085,14 @@ export const requestAxeScanForCurrentTab = async (): Promise<Result[]> => {
       });
     }
 
-    if (typeof tabId === 'number' && tabId > 0) {
+    if (typeof targetTabId === 'number' && targetTabId > 0) {
       try {
         await chrome.storage.local.set({
-          [`violations_${tabId}`]: enriched,
-          [`needsReview_${tabId}`]: needsReviewList,
+          [`violations_${targetTabId}`]: enriched,
+          [`needsReview_${targetTabId}`]: needsReviewList,
         });
         console.debug(
-          `[Content/Axe] Stored ${enriched.length} enriched violations and ${needsReviewList.length} needs-review for tab ${tabId}`
+          `[Content/Axe] Stored ${enriched.length} enriched violations and ${needsReviewList.length} needs-review for tab ${targetTabId}`
         );
       } catch (err) {
         console.error('[Content/Axe] Failed to store enriched violations:', err);

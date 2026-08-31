@@ -127,8 +127,44 @@ const OBSERVED_ATTRIBUTES = [
 
 let rescanTimeout: ReturnType<typeof setTimeout> | undefined;
 
-const sendViolationCount = (count: number): void => {
-  const payload: ViolationCountPayload = { count: Math.max(0, Math.trunc(count)) };
+let contentScriptReady = false;
+let pendingScanResolvers: Array<() => void> = [];
+
+function onReady(fn: () => void): void {
+  if (contentScriptReady) {
+    fn();
+  } else {
+    pendingScanResolvers.push(fn);
+  }
+}
+
+let _scanGeneration = 0;
+let _lastReportedCount: number | null = null;
+let _scanRunning = false;
+
+const sendViolationCount = (count: number, generation: number): void => {
+  // If a newer scan has started, discard this stale result
+  if (generation !== _scanGeneration) {
+    console.debug(
+      `[Content Script] Discarding stale result (gen ${generation} vs current ${_scanGeneration})`
+    );
+    return;
+  }
+
+  const safeCount = Math.max(0, Math.trunc(count));
+
+  if (safeCount === 0 && _lastReportedCount !== null && _lastReportedCount > 0) {
+    console.debug(
+      '[Content Script] Suppressing intermediate 0-count (last reported:',
+      _lastReportedCount,
+      ')'
+    );
+    return;
+  }
+
+  _lastReportedCount = safeCount;
+
+  const payload: ViolationCountPayload = { count: safeCount };
   const message: Message<ViolationCountPayload> = {
     type: MessageType.VIOLATION_COUNT,
     payload,
@@ -148,10 +184,21 @@ const sendViolationCount = (count: number): void => {
 };
 
 const runAndReportScan = async (): Promise<void> => {
-  console.debug('[Content Script] Starting axe scan');
-  const violations = await requestAxeScanForCurrentTab();
-  console.debug(`[Content Script] Scan complete: ${violations.length} violations`);
-  sendViolationCount(violations.length);
+  if (_scanRunning) {
+    console.debug('[Content Script] Scan already running, skipping duplicate trigger');
+    return;
+  }
+
+  _scanRunning = true;
+  const gen = ++_scanGeneration;
+  try {
+    console.debug(`[Content Script] Starting axe scan (gen ${gen})`);
+    const violations = await requestAxeScanForCurrentTab();
+    console.debug(`[Content Script] Scan complete: ${violations.length} violations (gen ${gen})`);
+    sendViolationCount(violations.length, gen);
+  } finally {
+    _scanRunning = false;
+  }
 };
 
 const scheduleRescan = (): void => {
@@ -333,6 +380,12 @@ const handleMessage = (
   _sender: chrome.runtime.MessageSender,
   sendResponse: (response?: unknown) => void
 ): boolean | void => {
+  // ── PING — crawler liveness check ─────────────────────
+  if (message.type === 'PING') {
+    sendResponse({ alive: true });
+    return true;
+  }
+
   if (message.type === MessageType.RESET_ALL_FEATURES) {
     clearTabOrder();
     destroyScreenReader();
@@ -447,8 +500,11 @@ const handleMessage = (
   }
 
   if (message.type === MessageType.REQUEST_AXE_SCAN) {
-    void requestAxeScanForCurrentTab().then((violations) => {
-      sendResponse({ violations });
+    const payload = message.payload as RequestAxeScanPayload | undefined;
+    onReady(() => {
+      void requestAxeScanForCurrentTab(payload?.tabId).then((violations) => {
+        sendResponse({ violations });
+      });
     });
     return true;
   }
@@ -989,6 +1045,9 @@ const init = (): void => {
     if (readingOrderEnabled) {
       readingOrderOverlay.enable();
     }
+    contentScriptReady = true;
+    pendingScanResolvers.forEach((fn) => fn());
+    pendingScanResolvers = [];
   })();
 
   console.debug('[Content Script] Initialization complete');

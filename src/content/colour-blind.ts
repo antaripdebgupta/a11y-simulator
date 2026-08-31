@@ -1,3 +1,5 @@
+import { IS_FIREFOX } from '../shared/platform';
+
 export type ColourBlindMode =
   | 'none'
   | 'deuteranopia'
@@ -8,6 +10,16 @@ export type ColourBlindMode =
 const SVG_CONTAINER_ID = 'a11y-inspector-svg-filters';
 const STYLE_ELEMENT_ID = 'a11y-inspector-colour-blind-style';
 const INDICATOR_ID = 'a11y-inspector-colour-blind-indicator';
+
+const FIREFOX_CSS_FILTERS: Partial<Record<ColourBlindMode | 'low-contrast', string>> = {
+  deuteranopia: 'grayscale(0.25) sepia(0.4) hue-rotate(90deg) saturate(0.65)',
+  protanopia: 'grayscale(0.25) sepia(0.3) hue-rotate(10deg) saturate(0.6)',
+  tritanopia: 'grayscale(0.1) sepia(0.15) hue-rotate(200deg) saturate(0.8)',
+  achromatopsia: 'grayscale(1)',
+  'low-contrast': 'contrast(0.4) brightness(1.1)',
+};
+
+const FIREFOX_CSS_STYLE_ID = 'a11y-colour-blind-css-firefox';
 
 const COLOUR_BLIND_MATRICES = {
   deuteranopia: [
@@ -107,6 +119,9 @@ export const removeColourBlindFilter = (): void => {
   if (indicator) {
     indicator.remove();
   }
+
+  document.getElementById(FIREFOX_CSS_STYLE_ID)?.remove();
+  document.documentElement.style.removeProperty('filter');
 };
 
 export const applyColourBlindFilter = (mode: ColourBlindMode): void => {
@@ -114,6 +129,21 @@ export const applyColourBlindFilter = (mode: ColourBlindMode): void => {
   if (mode === 'none') {
     return;
   }
+
+  if (IS_FIREFOX) {
+    const cssFilter = FIREFOX_CSS_FILTERS[mode];
+    if (!cssFilter) return;
+
+    const style = document.createElement('style');
+    style.id = FIREFOX_CSS_STYLE_ID;
+    style.textContent = `html { filter: ${cssFilter} !important; }`;
+    document.head.appendChild(style);
+
+    const indicator = createIndicator(mode);
+    document.body.appendChild(indicator);
+    return;
+  }
+
   if (!document.body) {
     console.error('[Colour Blind] document.body not available');
     return;

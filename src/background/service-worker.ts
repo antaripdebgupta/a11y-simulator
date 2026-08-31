@@ -13,6 +13,25 @@ import { meetsThreshold, type MinSeverity } from '../shared/constants';
 import { computeScore, type SeverityCounts } from '../shared/score';
 import type { ScanHistoryEntry } from '../shared/storage';
 import { startCrawl, stopCrawl, getCrawlStatus } from './crawler';
+import { openSidePanel, IS_FIREFOX } from '../shared/platform';
+
+function keepAlive(): void {
+  if (chrome.alarms) {
+    chrome.alarms.create('sw-keepalive', { periodInMinutes: 1 });
+  }
+}
+
+function startKeepAlive(): void {
+  keepAlive();
+}
+
+if (chrome.runtime?.onStartup) {
+  chrome.runtime.onStartup.addListener(startKeepAlive);
+}
+if (chrome.runtime?.onInstalled) {
+  chrome.runtime.onInstalled.addListener(startKeepAlive);
+}
+startKeepAlive();
 
 const BADGE_COLORS = {
   safe: '#1f7a1f',
@@ -166,6 +185,7 @@ const handleViolationMessage = async (
   const severityCounts = computeSeverityCounts(wcag);
   const { score, grade, label } = computeScore(severityCounts);
   await chrome.storage.local.set({
+    a11y_violation_count: wcagCount,
     a11y_severity_counts: severityCounts,
     a11y_score: score,
     a11y_grade: grade,
@@ -237,6 +257,7 @@ const handleAxeScanRequest = async (
     const delta = prev !== null ? wcagCount - prev : null;
 
     await chrome.storage.local.set({
+      a11y_violation_count: wcagCount,
       a11y_severity_counts: severityCounts,
       a11y_score: score,
       a11y_grade: grade,
@@ -316,6 +337,16 @@ const processMessage = (
   console.debug(
     `[Service Worker] Message received: type=${message.type}, sender tab=${sender.tab?.id}`
   );
+
+  if (message.type === 'PING_SW') {
+    sendResponse({ alive: true });
+    return true;
+  }
+
+  if (message.type === MessageType.SCAN_STARTED) {
+    sendResponse({ success: true });
+    return true;
+  }
 
   if (message.type === MessageType.START_CRAWL) {
     const payload = message.payload as StartCrawlPayload;
@@ -510,6 +541,10 @@ const setupListeners = (): void => {
 
   if (chrome.alarms) {
     chrome.alarms.onAlarm.addListener(async (alarm) => {
+      if (alarm.name === 'sw-keepalive') {
+        // No-op — just wakes the service worker
+        return;
+      }
       if (alarm.name === 'intervalScan') {
         const tabId = await getIntervalScanTabId();
         if (tabId) {
@@ -581,16 +616,13 @@ const setupListeners = (): void => {
     }
   });
 
-  chrome.commands.onCommand.addListener(async (command) => {
-    if (command === 'toggle-sidepanel') {
-      try {
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  chrome.commands.onCommand.addListener((command) => {
+    if (command === 'toggle-sidepanel' && !IS_FIREFOX) {
+      chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {
         if (tab?.id) {
-          await chrome.sidePanel.open({ tabId: tab.id });
+          openSidePanel(tab.id).catch(console.error);
         }
-      } catch (error) {
-        console.error('[Service Worker] Failed to open side panel via command:', error);
-      }
+      });
     }
   });
 };

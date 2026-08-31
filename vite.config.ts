@@ -40,7 +40,12 @@ const moveHtmlPlugin = (): Plugin => ({
   },
 });
 
+const target = (process.env.BUILD_TARGET ?? 'chrome') as 'chrome' | 'firefox';
+
 export default defineConfig({
+  define: {
+    __BUILD_TARGET__: JSON.stringify(target),
+  },
   plugins: [react(), moveHtmlPlugin()],
   build: {
     outDir: 'dist',
