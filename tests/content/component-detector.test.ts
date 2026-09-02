@@ -1,12 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import {
-  detectComponent,
-} from '../../src/content/component-detector';
+import { detectComponent } from '../../src/content/component-detector';
 
 type AnyObject = Record<string, unknown>;
 
-const asAnyObject = (value: unknown): AnyObject =>
-  value as AnyObject;
+const asAnyObject = (value: unknown): AnyObject => value as AnyObject;
 
 describe('Component Detection Engine', () => {
   let container: HTMLDivElement;

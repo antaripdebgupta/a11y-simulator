@@ -27,14 +27,14 @@ is automatically closed.
 
 ### Configuration options
 
-| Option | Default | Description |
-|--------|---------|-------------|
-| Start URL | Active tab URL | The seed page. The crawler follows links from here. |
-| Max pages | 10 | How many pages to scan. Maximum is 50. |
-| Same domain only | ✓ On | Only follow links that stay on the same hostname. |
-| Include subdomains | Off | Also follow links to subdomains of the seed domain (e.g. `docs.example.com` when seeding `example.com`). |
-| Respect robots.txt | ✓ On | Checks `/robots.txt` on the seed domain and skips disallowed paths. |
-| Exclude URL patterns | (empty) | One pattern per line. Supports plain string matching (`/logout`) and regular expressions (`\.pdf$`). Any URL matching a pattern is skipped. |
+| Option               | Default        | Description                                                                                                                                 |
+| -------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Start URL            | Active tab URL | The seed page. The crawler follows links from here.                                                                                         |
+| Max pages            | 10             | How many pages to scan. Maximum is 50.                                                                                                      |
+| Same domain only     | ✓ On           | Only follow links that stay on the same hostname.                                                                                           |
+| Include subdomains   | Off            | Also follow links to subdomains of the seed domain (e.g. `docs.example.com` when seeding `example.com`).                                    |
+| Respect robots.txt   | ✓ On           | Checks `/robots.txt` on the seed domain and skips disallowed paths.                                                                         |
+| Exclude URL patterns | (empty)        | One pattern per line. Supports plain string matching (`/logout`) and regular expressions (`\.pdf$`). Any URL matching a pattern is skipped. |
 
 ---
 
@@ -62,19 +62,20 @@ page score = 100 − (critical×10 + serious×5 + moderate×2 + minor×1)
 site score = average of all page scores (WCAG violations only)
 ```
 
-| Grade | Score range | Meaning |
-|-------|-------------|---------|
-| A | 90–100 | Excellent — few or no automated violations |
-| B | 75–89  | Good — minor issues only |
-| C | 55–74  | Needs work — serious issues present |
-| D | 35–54  | Poor — significant violations across pages |
-| F | 0–34   | Critical — major barriers present |
+| Grade | Score range | Meaning                                    |
+| ----- | ----------- | ------------------------------------------ |
+| A     | 90–100      | Excellent — few or no automated violations |
+| B     | 75–89       | Good — minor issues only                   |
+| C     | 55–74       | Needs work — serious issues present        |
+| D     | 35–54       | Poor — significant violations across pages |
+| F     | 0–34        | Critical — major barriers present          |
 
 ---
 
 ### Reading the results
 
 **Summary bar** shows:
+
 - Site score and grade
 - Pages scanned
 - Pages that errored (load failure, timeout, CSP block)
@@ -91,18 +92,19 @@ and the top 3 failing rules as colour-coded chips. Click **+N more**
 to expand and see all rules for that page inline.
 
 **Sort and filter:**
+
 - Sort by: worst score first (default), most violations, or URL
 - Filter by grade: show only F pages, only A pages, etc.
 
 **Errors** — pages that could not be scanned are listed in a
 collapsible section with the error type and reason:
 
-| Error code | Cause |
-|------------|-------|
-| `LOAD_FAILED` | Page did not reach `complete` status within 15 seconds |
-| `TIMEOUT` | axe scan did not respond within 20 seconds |
+| Error code    | Cause                                                        |
+| ------------- | ------------------------------------------------------------ |
+| `LOAD_FAILED` | Page did not reach `complete` status within 15 seconds       |
+| `TIMEOUT`     | axe scan did not respond within 20 seconds                   |
 | `SCAN_FAILED` | Content script could not be reached (CSP or extension error) |
-| `BLOCKED` | URL was disallowed by robots.txt or an exclude pattern |
+| `BLOCKED`     | URL was disallowed by robots.txt or an exclude pattern       |
 
 ---
 
@@ -119,8 +121,8 @@ The VPAT report includes:
   and site score
 - **WCAG 2.1 conformance table** — all 50 Level A and AA success
   criteria, each with:
-  - Conformance status: *Supports* / *Partially Supports (N/M pages)* /
-    *Does Not Support*
+  - Conformance status: _Supports_ / _Partially Supports (N/M pages)_ /
+    _Does Not Support_
   - Remarks and evidence: links to every failing page with the specific
     rule IDs, descriptions, and affected element counts
 - **Pages overview table** — all scanned pages with score, grade,
@@ -139,14 +141,14 @@ and is formatted for printing.
 
 ### Limits and behaviour
 
-| Limit | Value | Reason |
-|-------|-------|--------|
-| Max pages per crawl | 50 | Prevents unbounded memory and network use |
-| Max URL queue size | 50 | Caps discovered-but-unvisited URLs |
-| Page load timeout | 15 s | Skips pages that hang on load |
-| Scan timeout | 20 s | Skips pages where axe does not respond |
-| Delay between pages | 800 ms | Rate-limits requests — polite to servers |
-| Concurrent crawls | 1 | Only one crawl runs at a time |
+| Limit               | Value  | Reason                                    |
+| ------------------- | ------ | ----------------------------------------- |
+| Max pages per crawl | 50     | Prevents unbounded memory and network use |
+| Max URL queue size  | 50     | Caps discovered-but-unvisited URLs        |
+| Page load timeout   | 15 s   | Skips pages that hang on load             |
+| Scan timeout        | 20 s   | Skips pages where axe does not respond    |
+| Delay between pages | 800 ms | Rate-limits requests — polite to servers  |
+| Concurrent crawls   | 1      | Only one crawl runs at a time             |
 
 The crawler respects server load by waiting 800 ms between each page
 request. If you need to stop early, click **Stop** — the background
@@ -164,7 +166,7 @@ running is blocked until the current crawl finishes or is stopped.
 - **Does not execute JavaScript interactions** — dynamic content
   revealed by clicking or scrolling may not be scanned.
 - **Does not follow cross-domain links** by default — enable
-  *Include subdomains* for subdomain coverage.
+  _Include subdomains_ for subdomain coverage.
 - **Does not replace a full site audit** — automated tools detect
   ~30–40% of WCAG issues. The VPAT report includes a disclaimer to
   this effect.
@@ -262,12 +264,15 @@ of links to follow.
 ### Step-by-step: what happens when you click Start
 
 #### Step 1 — Validation
+
 The side panel validates your config before sending anything:
+
 - Is the start URL a valid `http://` or `https://` URL?
 - Is max pages between 1 and 50?
 - If yes — sends `START_CRAWL` message to the service worker.
 
 #### Step 2 — robots.txt check
+
 Before opening any tab, the crawler fetches `/robots.txt` from the
 seed domain and parses `Disallow:` rules for `User-agent: *`. If the
 seed URL itself is disallowed, the crawl stops immediately with an
@@ -283,6 +288,7 @@ Allow: /                   ← everything else is allowed
 ```
 
 #### Step 3 — Background tab created
+
 One browser tab is created with `active: false`. This tab is invisible
 to you — it opens in the background and never steals your keyboard focus.
 All 15+ pages are loaded and scanned in this single reused tab.
@@ -414,6 +420,7 @@ Site score = round(sum(page_scores) / pages_scanned)
 ```
 
 Example with 3 pages:
+
 ```
 Page 1: /          → 3 serious, 0 critical → score = 100 − 15 = 85 (B)
 Page 2: /about     → 1 critical, 2 serious → score = 100 − 20 = 80 (B)
@@ -448,6 +455,7 @@ All pages fail     → "Does Not Support"
 ```
 
 Example for criterion 1.4.3 (Contrast Minimum) with 15 pages scanned:
+
 ```
 Pages with color-contrast violations: 15
 Pages scanned successfully:           15

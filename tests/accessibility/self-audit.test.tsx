@@ -17,7 +17,7 @@ function formatViolations(violations: Result[]): string {
       v.nodes
         .slice(0, 3)
         .map((n) => `    Node: ${n.html.slice(0, 120)}`)
-        .join('\n'),
+        .join('\n')
   );
   return `\n\nAccessibility violations found:\n${lines.join('\n\n')}`;
 }
@@ -42,7 +42,7 @@ beforeEach(() => {
     (_keys: unknown, callback?: (result: Record<string, unknown>) => void) => {
       if (callback) callback({});
       return Promise.resolve({});
-    },
+    }
   );
 });
 
@@ -55,18 +55,23 @@ describe('Self-audit: Popup', () => {
   it('has zero axe violations with all feature toggles switched on', async () => {
     const { container, getByLabelText } = render(<Popup />);
 
-    const labels = [
-      'Toggle WCAG Scanner',
-      'Toggle Tab Order',
-      'Toggle Screen Reader',
-      'Toggle Keyboard Only',
-    ];
+    // Toggle main view features
+    const mainLabels = ['Toggle Tab Order', 'Toggle Screen Reader', 'Toggle Keyboard Only'];
 
-    for (const label of labels) {
+    for (const label of mainLabels) {
       await act(async () => {
         fireEvent.click(getByLabelText(label));
       });
     }
+
+    // Switch to settings view and toggle WCAG Scanner
+    await act(async () => {
+      fireEvent.click(getByLabelText('Settings'));
+    });
+
+    await act(async () => {
+      fireEvent.click(getByLabelText('Toggle WCAG Scanner'));
+    });
 
     await assertNoViolations(container);
   });
@@ -85,6 +90,39 @@ describe('Self-audit: SidePanel', () => {
     await act(async () => {
       const ariaTreeTab = getByRole('tab', { name: /aria tree/i });
       fireEvent.click(ariaTreeTab);
+    });
+
+    await assertNoViolations(container);
+  });
+
+  it('has zero axe violations on the checklist tab', async () => {
+    const { container, getByRole } = render(<SidePanel />);
+
+    await act(async () => {
+      const checklistTab = getByRole('tab', { name: /checklist/i });
+      fireEvent.click(checklistTab);
+    });
+
+    await assertNoViolations(container);
+  });
+
+  it('has zero axe violations on the score tab', async () => {
+    const { container, getByRole } = render(<SidePanel />);
+
+    await act(async () => {
+      const scoreTab = getByRole('tab', { name: /score/i });
+      fireEvent.click(scoreTab);
+    });
+
+    await assertNoViolations(container);
+  });
+
+  it('has zero axe violations on the crawl tab', async () => {
+    const { container, getByRole } = render(<SidePanel />);
+
+    await act(async () => {
+      const crawlTab = getByRole('tab', { name: /crawl/i });
+      fireEvent.click(crawlTab);
     });
 
     await assertNoViolations(container);

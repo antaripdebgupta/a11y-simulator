@@ -35,9 +35,7 @@ function getReactComponentName(fiber: unknown): string | null {
   while (node) {
     try {
       const type = node['type'] as
-        | Record<string, unknown>
-        | ((...args: unknown[]) => unknown)
-        | null;
+        Record<string, unknown> | ((...args: unknown[]) => unknown) | null;
 
       if (!type) {
         node = node['return'] as Record<string, unknown> | null;
@@ -131,8 +129,7 @@ function detectVue(el: Element): ComponentInfo | null {
   while (current && depth < MAX_ANCESTOR_DEPTH) {
     try {
       const vue3 = (current as unknown as Record<string, unknown>)['__vueParentComponent'] as
-        | Record<string, unknown>
-        | undefined;
+        Record<string, unknown> | undefined;
 
       if (vue3) {
         const vueType = vue3['type'] as Record<string, unknown> | undefined;
@@ -144,8 +141,7 @@ function detectVue(el: Element): ComponentInfo | null {
           (vueType?.['displayName'] as string | undefined) ??
           ((
             (appContext?.['app'] as Record<string, unknown> | undefined)?.['_component'] as
-              | Record<string, unknown>
-              | undefined
+              Record<string, unknown> | undefined
           )?.['name'] as string | undefined);
 
         if (name && /^[A-Z]/.test(name)) {
@@ -154,8 +150,7 @@ function detectVue(el: Element): ComponentInfo | null {
       }
 
       const vue2 = (current as unknown as Record<string, unknown>)['__vue__'] as
-        | Record<string, unknown>
-        | undefined;
+        Record<string, unknown> | undefined;
 
       if (vue2) {
         const options = vue2['$options'] as Record<string, unknown> | undefined;

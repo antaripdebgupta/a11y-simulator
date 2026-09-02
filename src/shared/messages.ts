@@ -77,11 +77,7 @@ export interface SetColourBlindModePayload {
 }
 
 export type ColourBlindMode =
-  | 'none'
-  | 'deuteranopia'
-  | 'protanopia'
-  | 'tritanopia'
-  | 'achromatopsia';
+  'none' | 'deuteranopia' | 'protanopia' | 'tritanopia' | 'achromatopsia';
 
 export interface HighlightElementPayload {
   selector?: string;

@@ -1,6 +1,11 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { Mock } from 'vitest';
-import { exportAsJSON, exportAsCSV, exportAsCompact, exportAsMarkdown } from '../../src/popup/utils/exportReport';
+import {
+  exportAsJSON,
+  exportAsCSV,
+  exportAsCompact,
+  exportAsMarkdown,
+} from '../../src/popup/utils/exportReport';
 import type { Violation } from '../../src/popup/utils/exportReport';
 import type { Result } from 'axe-core';
 
@@ -135,6 +140,7 @@ describe('Export Report Utils', () => {
 
       expect(parsed).toHaveProperty('url', 'https://example.com/test-page');
       expect(parsed).toHaveProperty('timestamp');
+      expect(parsed).toHaveProperty('browser');
       expect(parsed).toHaveProperty('axeVersion');
       expect(parsed).toHaveProperty('violations');
       expect(Array.isArray(parsed.violations)).toBe(true);
@@ -224,9 +230,7 @@ describe('Export Report Utils', () => {
 
     it('derives wcagLevel for promoted rules with both best-practice and wcag tags', async () => {
       (chrome.storage.local.get as Mock).mockResolvedValue({
-        violations_123: [
-          { id: 'duplicate-id', tags: ['best-practice', 'wcag2a'] },
-        ] as any[],
+        violations_123: [{ id: 'duplicate-id', tags: ['best-practice', 'wcag2a'] }] as any[],
       });
 
       await exportAsJSON();
@@ -253,6 +257,7 @@ describe('Export Report Utils', () => {
       // Schema checks
       expect(parsed).toHaveProperty('url', 'https://test-compact.com');
       expect(parsed).toHaveProperty('at', '2026-05-21 09:38');
+      expect(parsed).toHaveProperty('browser');
       expect(parsed).toHaveProperty('axe', '4.11.4');
 
       // Summary checks
@@ -456,6 +461,9 @@ describe('Export Report Utils', () => {
       const csvStr = blobContents[0][0] as string;
       const lines = csvStr.split('\r\n').map((l) => l.replace(/"/g, '').split(','));
 
+      const summaryLines = csvStr.split('\r\n\r\n')[0];
+      expect(summaryLines).toContain('"Browser"');
+
       const headerIndex = lines.findIndex((l) => l[0] === 'Violation ID');
       const headers = lines[headerIndex];
       expect(headers).toEqual([
@@ -610,10 +618,11 @@ describe('Export Report Utils', () => {
       } as unknown as Violation,
     ];
 
-    it('Output contains the pageUrl in the header', () => {
+    it('Output contains the pageUrl and Browser in the header', () => {
       const url = 'https://example.com/test-page';
       const result = exportAsMarkdown(sampleViolations, url, new Date(2026, 4, 31, 11, 0));
       expect(result).toContain('**Page:** https://example.com/test-page');
+      expect(result).toContain('**Browser:**');
     });
 
     it('Output contains formatted date string', () => {
@@ -637,7 +646,8 @@ describe('Export Report Utils', () => {
     });
 
     it('Selector longer than 60 chars is truncated with …', () => {
-      const longSelector = 'div.container > main.content > section.feature-section > div.card-grid > div.card-item > button.btn-primary.btn-large';
+      const longSelector =
+        'div.container > main.content > section.feature-section > div.card-grid > div.card-item > button.btn-primary.btn-large';
       const longViolation: Violation[] = [
         {
           id: 'button-name',
@@ -716,7 +726,9 @@ describe('Export Report Utils', () => {
         } as unknown as Violation,
       ];
       const result = exportAsMarkdown(v, 'https://example.com', new Date());
-      expect(result).toContain('Ensure \\<iframe\\> and \\<frame\\> elements have an accessible name');
+      expect(result).toContain(
+        'Ensure \\<iframe\\> and \\<frame\\> elements have an accessible name'
+      );
     });
 
     it('The function is pure: calling it twice with the same args returns identical strings', () => {
@@ -727,4 +739,3 @@ describe('Export Report Utils', () => {
     });
   });
 });
-

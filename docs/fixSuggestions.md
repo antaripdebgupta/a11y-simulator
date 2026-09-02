@@ -76,38 +76,42 @@ const FIXES: Record<string, FixFn> = {
 Each fix function uses helper utilities to parse the outerHTML without
 a DOM parser — purely via regex on the opening tag string:
 
-| Helper | Purpose |
-|--------|---------|
-| `tag(html)` | Extracts the opening tag e.g. `<img src="..." width="200">` |
-| `attr(html, name)` | Reads a specific attribute value from the tag string |
-| `inferTagName(html)` | Gets the element tag e.g. `img`, `button`, `div` |
-| `inferInputType(html)` | Reads `type=` for input elements |
-| `existingClasses(html)` | Preserves the element's existing `class=` |
+| Helper                  | Purpose                                                     |
+| ----------------------- | ----------------------------------------------------------- |
+| `tag(html)`             | Extracts the opening tag e.g. `<img src="..." width="200">` |
+| `attr(html, name)`      | Reads a specific attribute value from the tag string        |
+| `inferTagName(html)`    | Gets the element tag e.g. `img`, `button`, `div`            |
+| `inferInputType(html)`  | Reads `type=` for input elements                            |
+| `existingClasses(html)` | Preserves the element's existing `class=`                   |
 
 This means the generated snippet is always rooted in the real element on the
 page. For `image-alt` on `<img src="hero.jpg" class="banner-img" width="600">`,
 the fix is:
+
 ```html
-<img src="hero.jpg" class="banner-img" width="600"
-     alt="[Describe what this image shows]">
+<img src="hero.jpg" class="banner-img" width="600" alt="[Describe what this image shows]" />
 ```
+
 — not a generic `<img alt="...">` placeholder.
 
 For contrast violations, the fix function has access to the exact measured
 values axe computed:
+
 ```css
 /* Current: #767676 on #ffffff = 4.46:1 (needs 4.5:1) */
 /* Adjust by darkening text: */
-color: #595959;   /* #595959 on white = 7.0:1 ✓ */
+color: #595959; /* #595959 on white = 7.0:1 ✓ */
 ```
 
 For `label-for-id-mismatch`, the `labelFor` field carries the broken `for=`
 value from the actual `<label>` element so the fix shows the exact id string
 that needs to be corrected:
+
 ```html
 <!-- label points to id="email-wrong" but no element has that id -->
 <label for="email-wrong">Email Address</label>
-<input type="email" id="email-wrong" />   <!-- add matching id -->
+<input type="email" id="email-wrong" />
+<!-- add matching id -->
 ```
 
 #### 4. Rendering and interaction
@@ -124,6 +128,7 @@ Learn more ↗
 ```
 
 When expanded:
+
 ```
 [SERIOUS] color-contrast
 Element: a[href="...countdown"] > h3
@@ -176,21 +181,21 @@ shows a **✓ Copied** confirmation for 2 seconds before resetting.
 
 ### Rules with fix suggestions (25 rules)
 
-| Category | Rules covered |
-|----------|--------------|
-| Images | `image-alt`, `svg-img-alt` |
-| Forms | `label`, `label-for-id-mismatch`, `placeholder-label-only`, `select-name` |
-| Contrast | `color-contrast`, `color-contrast-enhanced` |
-| Colour | `link-in-text-block`, `color-only-meaning` |
-| Keyboard | `role-button-keyboard`, `focus-style-removed`, `aria-hidden-focus` |
-| Structure | `html-has-lang`, `document-title`, `heading-order` |
-| Links | `link-name` |
-| Buttons | `button-name`, `label-content-name-mismatch` |
-| Media | `video-caption`, `video-autoplay-audio`, `css-animation-no-stop` |
-| Frames | `frame-title` |
-| ARIA | `aria-roles` |
-| IDs | `duplicate-id`, `duplicate-id-active` |
-| Touch | `target-size` |
+| Category  | Rules covered                                                             |
+| --------- | ------------------------------------------------------------------------- |
+| Images    | `image-alt`, `svg-img-alt`                                                |
+| Forms     | `label`, `label-for-id-mismatch`, `placeholder-label-only`, `select-name` |
+| Contrast  | `color-contrast`, `color-contrast-enhanced`                               |
+| Colour    | `link-in-text-block`, `color-only-meaning`                                |
+| Keyboard  | `role-button-keyboard`, `focus-style-removed`, `aria-hidden-focus`        |
+| Structure | `html-has-lang`, `document-title`, `heading-order`                        |
+| Links     | `link-name`                                                               |
+| Buttons   | `button-name`, `label-content-name-mismatch`                              |
+| Media     | `video-caption`, `video-autoplay-audio`, `css-animation-no-stop`          |
+| Frames    | `frame-title`                                                             |
+| ARIA      | `aria-roles`                                                              |
+| IDs       | `duplicate-id`, `duplicate-id-active`                                     |
+| Touch     | `target-size`                                                             |
 
 For rules not in this list the card shows the existing **Learn more ↗** link
 to the Deque rule documentation instead.

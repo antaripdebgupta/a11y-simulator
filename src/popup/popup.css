@@ -7,6 +7,7 @@
 }
 
 :root {
+  color-scheme: light;
   --color-bg: #ffffff;
   --color-surface: #f9fafb;
   --color-text-primary: #111827;
@@ -24,22 +25,9 @@
   --color-red-bg: #fee2e2;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: #1a1a1a;
-    --color-surface: #242424;
-    --color-text-primary: #f9fafb;
-    --color-text-secondary: #9ca3af;
-    --color-border: rgba(255, 255, 255, 0.09);
-    --color-toggle-off: #4b5563;
-    --color-green-bg: #14532d;
-    --color-amber-bg: #78350f;
-    --color-red-bg: #7f1d1d;
-  }
-}
-
 html,
 body {
+  color-scheme: light;
   width: 320px;
   margin: 0;
   font-family:
@@ -327,13 +315,6 @@ body {
   color: #1d4ed8;
 }
 
-@media (prefers-color-scheme: dark) {
-  .colour-blind-pill {
-    background: #1e3a8a;
-    color: #bfdbfe;
-  }
-}
-
 .colour-blind-select {
   width: calc(100% - 28px);
   height: auto;
@@ -364,14 +345,6 @@ body {
   font-weight: 500;
   color: #92400e;
   text-align: center;
-}
-
-@media (prefers-color-scheme: dark) {
-  .reload-warning {
-    background: #78350f;
-    color: #fde68a;
-    border-top-color: #92400e;
-  }
 }
 
 .popup-footer {
@@ -448,20 +421,6 @@ body {
   color: #1d4ed8;
 }
 
-@media (prefers-color-scheme: dark) {
-  .footer-icon-btn {
-    border-color: #4b5563;
-  }
-  .footer-icon-btn:hover {
-    background: #374151;
-  }
-  .footer-icon-btn--active {
-    background: #1e3a8a;
-    border-color: #60a5fa;
-    color: #bfdbfe;
-  }
-}
-
 /* Export dropdown */
 .export-dropdown {
   position: absolute;
@@ -495,12 +454,6 @@ body {
 
 .export-item:hover {
   background: #f3f4f6;
-}
-
-@media (prefers-color-scheme: dark) {
-  .export-item:hover {
-    background: #374151;
-  }
 }
 
 /* Severity Breakdown */
@@ -588,12 +541,6 @@ body {
   color: var(--color-text-primary);
 }
 
-@media (prefers-color-scheme: dark) {
-  .settings-back-btn:hover {
-    background: #374151;
-  }
-}
-
 .settings-title {
   font-size: 14px;
   font-weight: 700;
@@ -650,7 +597,7 @@ body {
   font-family: inherit;
   font-size: 11px;
   font-weight: 600;
-  color: #dc2626;
+  color: #b91c1c; /* was #dc2626 */
   background: #fee2e2;
   border: 1px solid #fca5a5;
   border-radius: 6px;
@@ -660,19 +607,7 @@ body {
 
 .settings-reset-btn:hover {
   background: #fecaca;
-  color: #b91c1c;
-}
-
-@media (prefers-color-scheme: dark) {
-  .settings-reset-btn {
-    background: #7f1d1d;
-    border-color: #991b1b;
-    color: #fca5a5;
-  }
-  .settings-reset-btn:hover {
-    background: #991b1b;
-    color: #fee2e2;
-  }
+  color: #991b1b;
 }
 
 /* ---------------------------------------------------------------------------
@@ -691,24 +626,11 @@ body {
   gap: 8px;
 }
 
-@media (prefers-color-scheme: dark) {
-  .onboarding-banner {
-    background: #1e3a8a;
-    border-left-color: #60a5fa;
-  }
-}
-
 .onboarding-banner__text {
   font-size: 12px;
   line-height: 1.5;
   color: #1e40af;
   flex: 1;
-}
-
-@media (prefers-color-scheme: dark) {
-  .onboarding-banner__text {
-    color: #bfdbfe;
-  }
 }
 
 .onboarding-banner__dismiss {
@@ -728,12 +650,6 @@ body {
   font-size: 12px;
   cursor: pointer;
   transition: background 0.12s;
-}
-
-@media (prefers-color-scheme: dark) {
-  .onboarding-banner__dismiss {
-    color: #bfdbfe;
-  }
 }
 
 .onboarding-banner__dismiss:hover {
@@ -897,12 +813,6 @@ input:focus-visible {
   box-shadow: 0 0 0 2px var(--color-blue);
 }
 
-@media (prefers-color-scheme: dark) {
-  .cc-swatch-btn {
-    border-color: rgba(255, 255, 255, 0.18);
-  }
-}
-
 .cc-native-picker {
   position: absolute;
   width: 0;
@@ -971,15 +881,6 @@ input:focus-visible {
   color: #4338ca;
 }
 
-@media (prefers-color-scheme: dark) {
-  .cc-eyedrop-btn:hover,
-  .cc-eyedrop-btn--active {
-    background: #1e1b4b;
-    border-color: #818cf8;
-    color: #a5b4fc;
-  }
-}
-
 /* Spinner animation */
 @keyframes cc-spin {
   from {
@@ -1029,18 +930,6 @@ input:focus-visible {
 }
 .cc-ratio-display--fail .cc-ratio-number {
   color: #dc2626;
-}
-
-@media (prefers-color-scheme: dark) {
-  .cc-ratio-display--pass .cc-ratio-number {
-    color: #4ade80;
-  }
-  .cc-ratio-display--warn .cc-ratio-number {
-    color: #fbbf24;
-  }
-  .cc-ratio-display--fail .cc-ratio-number {
-    color: #f87171;
-  }
 }
 
 .cc-ratio-sub {
@@ -1102,24 +991,13 @@ input:focus-visible {
 }
 
 .cc-wcag-badge--pass {
-  background: #dcfce7;
+  background: #e8fdef;
   border-color: #86efac;
 }
 
 .cc-wcag-badge--fail {
-  background: #fee2e2;
+  background: #fee6e6;
   border-color: #fca5a5;
-}
-
-@media (prefers-color-scheme: dark) {
-  .cc-wcag-badge--pass {
-    background: #14532d;
-    border-color: #166534;
-  }
-  .cc-wcag-badge--fail {
-    background: #7f1d1d;
-    border-color: #991b1b;
-  }
 }
 
 .cc-wcag-badge__label {
@@ -1137,15 +1015,6 @@ input:focus-visible {
   color: #b91c1c;
 }
 
-@media (prefers-color-scheme: dark) {
-  .cc-wcag-badge--pass .cc-wcag-badge__label {
-    color: #4ade80;
-  }
-  .cc-wcag-badge--fail .cc-wcag-badge__label {
-    color: #f87171;
-  }
-}
-
 .cc-wcag-badge__status {
   font-size: 9px;
   font-weight: 800;
@@ -1157,15 +1026,6 @@ input:focus-visible {
 }
 .cc-wcag-badge--fail .cc-wcag-badge__status {
   color: #dc2626;
-}
-
-@media (prefers-color-scheme: dark) {
-  .cc-wcag-badge--pass .cc-wcag-badge__status {
-    color: #86efac;
-  }
-  .cc-wcag-badge--fail .cc-wcag-badge__status {
-    color: #fca5a5;
-  }
 }
 
 .settings-label-wrapper {
@@ -1186,13 +1046,6 @@ input:focus-visible {
   color: #ffffff;
   border-radius: 4px;
   line-height: 1;
-}
-
-@media (prefers-color-scheme: dark) {
-  .badge-new {
-    background-color: #3b82f6;
-    color: #ffffff;
-  }
 }
 
 .settings-select-container {
@@ -1223,14 +1076,6 @@ input:focus-visible {
   color: #15803d;
   border-color: #bbf7d0;
   cursor: default;
-}
-
-@media (prefers-color-scheme: dark) {
-  .settings-reset-btn.settings-reset-btn--success {
-    background: #14532d;
-    color: #4ade80;
-    border-color: #166534;
-  }
 }
 
 /* Interval scan dot next to violation badge */
@@ -1318,14 +1163,6 @@ input:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-
-@media (prefers-color-scheme: dark) {
-  .scan-error-banner {
-    background: #7f1d1d;
-    color: #fca5a5;
-    border-top-color: #991b1b;
-  }
 }
 
 .scan-error-retry-btn {

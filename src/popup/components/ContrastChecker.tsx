@@ -216,6 +216,7 @@ interface WcagBadgeProps {
 const WcagBadge: React.FC<WcagBadgeProps> = ({ result }) => (
   <div
     className={`cc-wcag-badge cc-wcag-badge--${result.pass ? 'pass' : 'fail'}`}
+    role="listitem"
     title={result.description}
     aria-label={`${result.label}: ${result.pass ? 'Pass' : 'Fail'} - ${result.description}`}
   >

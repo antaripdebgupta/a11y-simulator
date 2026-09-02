@@ -184,7 +184,7 @@ export const initHighlighter = (): void => {
       }
 
       if (targetElements.length === 0) {
-        console.warn(`[Highlighter] No elements found for selectors:`, validSelectors);
+        console.debug(`[Highlighter] No elements found for selectors:`, validSelectors);
         sendResponse({ success: false, error: 'No elements found' });
         return true;
       }

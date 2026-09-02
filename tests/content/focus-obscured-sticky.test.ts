@@ -33,9 +33,9 @@ describe('checkFocusObscuredSticky', () => {
 
     // Mock getBoundingClientRect
     fixedHeader.getBoundingClientRect = () =>
-      ({ top: 0, left: 0, right: 200, bottom: 100, width: 200, height: 100 } as DOMRect);
+      ({ top: 0, left: 0, right: 200, bottom: 100, width: 200, height: 100 }) as DOMRect;
     button.getBoundingClientRect = () =>
-      ({ top: 10, left: 10, right: 110, bottom: 60, width: 100, height: 50 } as DOMRect);
+      ({ top: 10, left: 10, right: 110, bottom: 60, width: 100, height: 50 }) as DOMRect;
 
     const isObscured = checkFocusObscuredSticky(button);
     expect(isObscured).toBe(true);
@@ -59,9 +59,9 @@ describe('checkFocusObscuredSticky', () => {
     container.appendChild(button);
 
     fixedHeader.getBoundingClientRect = () =>
-      ({ top: 0, left: 0, right: 200, bottom: 50, width: 200, height: 50 } as DOMRect);
+      ({ top: 0, left: 0, right: 200, bottom: 50, width: 200, height: 50 }) as DOMRect;
     button.getBoundingClientRect = () =>
-      ({ top: 100, left: 10, right: 110, bottom: 150, width: 100, height: 50 } as DOMRect);
+      ({ top: 100, left: 10, right: 110, bottom: 150, width: 100, height: 50 }) as DOMRect;
 
     const isObscured = checkFocusObscuredSticky(button);
     expect(isObscured).toBe(false);

@@ -167,7 +167,7 @@ export const ChecklistPanel: React.FC = () => {
         )}
       </div>
 
-      <div className="checklist-items" role="list">
+      <div className="checklist-items">
         {grouped.size === 0 && <p className="checklist-empty">No items match your search.</p>}
         {Array.from(grouped.entries()).map(([cat, items]) => (
           <div
@@ -184,35 +184,35 @@ export const ChecklistPanel: React.FC = () => {
               </span>
             </div>
 
-            {items.map((item) => {
-              const isChecked = Boolean(checked[item.id]);
-              return (
-                <label
-                  key={item.id}
-                  className={`checklist-item ${isChecked ? 'is-checked' : ''}`}
-                  role="listitem"
-                >
-                  <input
-                    type="checkbox"
-                    className="checklist-checkbox"
-                    checked={isChecked}
-                    onChange={() => handleToggle(item.id)}
-                    aria-describedby={`desc-${item.id}`}
-                  />
-                  <div className="checklist-item-body">
-                    <span className="checklist-item-label">{item.label}</span>
-                    <span id={`desc-${item.id}`} className="checklist-item-desc">
-                      {item.description}
-                    </span>
-                    {item.wcag && (
-                      <span className="checklist-wcag-tag">
-                        {item.level} · WCAG {item.wcag}
-                      </span>
-                    )}
-                  </div>
-                </label>
-              );
-            })}
+            <ul className="checklist-group-list" role="list">
+              {items.map((item) => {
+                const isChecked = Boolean(checked[item.id]);
+                return (
+                  <li key={item.id} className="checklist-item-li" role="listitem">
+                    <label className={`checklist-item ${isChecked ? 'is-checked' : ''}`}>
+                      <input
+                        type="checkbox"
+                        className="checklist-checkbox"
+                        checked={isChecked}
+                        onChange={() => handleToggle(item.id)}
+                        aria-describedby={`desc-${item.id}`}
+                      />
+                      <div className="checklist-item-body">
+                        <span className="checklist-item-label">{item.label}</span>
+                        <span id={`desc-${item.id}`} className="checklist-item-desc">
+                          {item.description}
+                        </span>
+                        {item.wcag && (
+                          <span className="checklist-wcag-tag">
+                            {item.level} · WCAG {item.wcag}
+                          </span>
+                        )}
+                      </div>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         ))}
       </div>

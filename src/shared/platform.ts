@@ -34,9 +34,22 @@ export async function openSidePanel(tabId: number): Promise<void> {
       const g = globalThis as any;
       const b = g.browser || g.chrome;
       if (b?.sidebarAction?.open) {
-        await b.sidebarAction.open();
+        await new Promise<void>((resolve, reject) => {
+          try {
+            const res = b.sidebarAction.open();
+            if (res && typeof res.then === 'function') {
+              res.then(() => resolve(), reject);
+            } else {
+              resolve();
+            }
+          } catch (e) {
+            reject(e);
+          }
+        });
       } else if (b?.sidebarAction?.toggle) {
         await b.sidebarAction.toggle();
+      } else if (g.chrome?.sidePanel?.open) {
+        await g.chrome.sidePanel.open({ tabId });
       }
     } catch (err) {
       console.warn('[A11y] Failed to open Firefox sidebar:', err);

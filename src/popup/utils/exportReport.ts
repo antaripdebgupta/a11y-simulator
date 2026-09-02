@@ -4,6 +4,7 @@ import type { EnrichedAxeNode } from '../../shared/messages';
 import { getCriterionForRule, getWcagVersion } from '../../shared/wcag-criteria';
 import { splitViolations, computeSeverityCounts } from '../../shared/violation-utils';
 import { computeScore, countsFromViolations } from '../../shared/score';
+import { IS_FIREFOX } from '../../shared/platform';
 
 const getExportFilename = async (ext: string): Promise<string> => {
   let hostname = 'unknown';
@@ -166,6 +167,7 @@ export const exportAsJSON = async (violations?: Result[] | null): Promise<void> 
   const jsonWrapper = {
     url: activeTabUrl || window.location.href,
     timestamp: new Date().toISOString(),
+    browser: IS_FIREFOX ? 'Firefox' : 'Chrome',
     axeVersion: axeResults.testEngine?.version ?? 'unknown',
     score: { value: score, grade, label },
     summary,
@@ -315,6 +317,7 @@ export const exportAsCSV = async (violations?: Result[] | null): Promise<void> =
     [q('A11y Simulator Report'), q('')],
     [q('Page'), q(activeTabUrl)],
     [q('Scanned'), q(at)],
+    [q('Browser'), q(IS_FIREFOX ? 'Firefox' : 'Chrome')],
     [q('Axe-core version'), q(axe.version ?? 'unknown')],
     [q('Rules failed'), q(String(summary.rules_failed))],
     [q('Critical'), q(String(summary.critical))],
@@ -377,6 +380,7 @@ interface CompactViolation {
 interface CompactReport {
   url: string;
   at: string;
+  browser: string;
   axe: string;
   summary: {
     rules_failed: number;
@@ -570,6 +574,7 @@ export const exportAsCompact = async (
   const jsonWrapper: CompactReport = {
     url,
     at,
+    browser: (metadata as any)?.browser || (IS_FIREFOX ? 'Firefox' : 'Chrome'),
     axe: axeVersion,
     summary,
     violations: compactViolations,
@@ -689,6 +694,7 @@ export function exportAsMarkdown(violations: Violation[], pageUrl: string, scanT
   let md = `## Accessibility Report\n\n`;
   md += `**Page:** ${pageUrl}\n`;
   md += `**Scanned:** ${formattedDate}\n`;
+  md += `**Browser:** ${IS_FIREFOX ? 'Firefox' : 'Chrome'}\n`;
   md += `**Tool:** A11y Simulator (axe-core)\n`;
   md += `**Accessibility Score:** ${score}/100 — Grade ${grade} (${label})\n`;
   md += `${totalLine}\n`;

@@ -46,10 +46,10 @@ describe('Shared Violation Utilities', () => {
 
       const { wcag, bp } = splitViolations(violations);
 
-      expect(wcag.map(v => v.id)).toContain('duplicate-id');
-      expect(wcag.map(v => v.id)).toContain('color-contrast');
-      expect(bp.map(v => v.id)).toContain('tabindex');
-      expect(bp.map(v => v.id)).not.toContain('duplicate-id');
+      expect(wcag.map((v) => v.id)).toContain('duplicate-id');
+      expect(wcag.map((v) => v.id)).toContain('color-contrast');
+      expect(bp.map((v) => v.id)).toContain('tabindex');
+      expect(bp.map((v) => v.id)).not.toContain('duplicate-id');
     });
 
     it('heading-order goes to WCAG bucket (not Best Practice) because it has wcag246 tag', () => {
@@ -66,8 +66,8 @@ describe('Shared Violation Utilities', () => {
       expect(isBestPractice(headingOrder)).toBe(false);
 
       const { wcag, bp } = splitViolations([headingOrder]);
-      expect(wcag.map(v => v.id)).toContain('heading-order');
-      expect(bp.map(v => v.id)).not.toContain('heading-order');
+      expect(wcag.map((v) => v.id)).toContain('heading-order');
+      expect(bp.map((v) => v.id)).not.toContain('heading-order');
     });
   });
 });

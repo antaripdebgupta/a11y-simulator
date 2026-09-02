@@ -1,11 +1,5 @@
 export type ChecklistCategory =
-  | 'focus'
-  | 'forms'
-  | 'motion'
-  | 'cognitive'
-  | 'media'
-  | 'structure'
-  | 'touch';
+  'focus' | 'forms' | 'motion' | 'cognitive' | 'media' | 'structure' | 'touch';
 
 export interface ChecklistItem {
   id: string;

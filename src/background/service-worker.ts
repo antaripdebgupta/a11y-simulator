@@ -422,19 +422,6 @@ const processMessage = (
       const tabId = activeTab?.id;
       const badgeScope = typeof tabId === 'number' && tabId > 0 ? { tabId } : {};
       await chrome.action.setBadgeText({ text: '', ...badgeScope });
-      if (tabId) {
-        await chrome.storage.local.remove([
-          `violationCount_${tabId}`,
-          `violations_${tabId}`,
-          'a11y_severity_counts',
-          'a11y_score',
-          'a11y_grade',
-          'a11y_score_label',
-          'a11y_best_practice_count',
-          'a11y_total_count',
-          'previousViolationCount',
-        ]);
-      }
     });
     sendResponse({ success: true });
     return true;

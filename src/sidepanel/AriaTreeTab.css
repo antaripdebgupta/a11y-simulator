@@ -1,0 +1,311 @@
+.sidepanel__panel.sidepanel__panel--tree,
+.sidepanel__panel--tree {
+  overflow-y: auto !important;
+}
+
+.aria-tree-container {
+  padding: 8px 0 16px;
+  width: 100%;
+}
+
+/* Tree row — 32 px height, 16 px indent per depth level */
+.aria-tree__row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  cursor: pointer;
+  border-left: 2px solid transparent;
+  padding-right: 8px;
+  user-select: none;
+  transition: background 0.1s;
+}
+
+.aria-tree__row:hover {
+  background: #f3f4f6;
+}
+
+.aria-tree__row:focus {
+  outline: 2px solid #1d4ed8;
+  outline-offset: -2px;
+}
+
+/* Violation highlight — red left border + warning icon */
+.aria-tree__row--has-issue {
+  border-left-color: #dc2626;
+  background: #fef2f2;
+}
+
+.aria-tree__row--has-issue:hover {
+  background: #fee2e2;
+}
+
+/* Truncated sentinel row */
+.aria-tree__row--truncated {
+  opacity: 0.5;
+  font-style: italic;
+  cursor: default;
+}
+
+/* Chevron toggle */
+.aria-tree__toggle {
+  display: inline-block;
+  width: 14px;
+  font-size: 10px;
+  color: #9ca3af;
+  flex-shrink: 0;
+  text-align: center;
+  line-height: 1;
+}
+
+/* Role pill */
+.aria-tree__role-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #e5e7eb;
+  color: #374151;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Element name */
+.aria-tree__name {
+  font-size: 11px;
+  color: #111827;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Tag label — monospace, muted */
+.aria-tree__tag {
+  font-family: 'SFMono-Regular', 'Consolas', 'Liberation Mono', 'Menlo', monospace;
+  font-size: 10px;
+  color: #9ca3af;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* Warning icon */
+.aria-tree__issue-icon {
+  flex-shrink: 0;
+  font-size: 11px;
+  line-height: 1;
+  color: #dc2626;
+}
+
+/* ARIA tree toolbar */
+.aria-tree-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border);
+  background: #fff;
+}
+
+.aria-tree__show-all-btn {
+  padding: 3px 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 99px;
+  background: #fff;
+  color: #374151;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+}
+
+.aria-tree__show-all-btn:hover {
+  background: #f3f4f6;
+  border-color: #9ca3af;
+}
+
+.aria-tree__show-all-btn:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.aria-tree__show-all-btn[aria-pressed='true'] {
+  background: #eff6ff;
+  border-color: #1d4ed8;
+  color: #1d4ed8;
+}
+
+/* Custom Properties & Role Badges */
+.aria-tree__role-pill--landmark {
+  background-color: var(--color-role-landmark) !important;
+  color: #fff !important;
+}
+
+.aria-tree__role-pill--interactive {
+  background-color: var(--color-role-interactive) !important;
+  color: #fff !important;
+}
+
+.aria-tree__role-pill--structural {
+  background-color: var(--color-role-structural) !important;
+  color: #fff !important;
+}
+
+.aria-tree__role-pill--generic {
+  background-color: var(--color-background-secondary) !important;
+  color: var(--color-role-generic) !important;
+  border: 1px solid var(--color-border) !important;
+}
+
+.aria-tree__row--has-issue {
+  border-left-color: var(--color-role-issue) !important;
+  background: var(--color-background-secondary) !important;
+}
+
+.aria-tree__row--has-issue:hover {
+  background: var(--color-border) !important;
+}
+
+.aria-tree__issue-icon {
+  color: var(--color-role-issue) !important;
+}
+
+/* Dimming non-matching search results */
+.aria-tree__row--dimmed {
+  opacity: 0.35;
+}
+
+/* Highlight matching search text */
+.aria-tree__highlight {
+  background-color: #fef08a;
+  color: #000;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+/* Inspect button "◎" */
+.aria-tree__inspect-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  padding: 2px;
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0;
+  transition:
+    opacity 0.15s,
+    color 0.15s,
+    transform 0.1s;
+  margin-left: auto;
+  margin-right: 4px;
+}
+
+.aria-tree__inspect-btn:hover {
+  color: var(--color-blue);
+  transform: scale(1.15);
+}
+
+.aria-tree__row:hover .aria-tree__inspect-btn {
+  opacity: 1;
+}
+
+.aria-tree__inspect-btn:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--color-blue);
+  outline-offset: -1px;
+}
+
+/* Stats Bar */
+.aria-tree-stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  background-color: var(--color-background-secondary);
+  border-bottom: 1px solid var(--color-border);
+  font-size: 11px;
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+
+.aria-tree-stat-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.aria-tree-stat-icon {
+  font-size: 12px;
+}
+
+.aria-tree-stat-item--has-violations {
+  color: var(--color-role-issue);
+  font-weight: bold;
+}
+
+.aria-tree-filters {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+}
+
+.aria-tree-filter-btn {
+  flex: 1;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-align: center;
+}
+
+.aria-tree-filter-btn:hover {
+  background: var(--color-background-secondary);
+  color: var(--color-text-primary);
+}
+
+.aria-tree-filter-btn--active {
+  background: var(--color-blue) !important;
+  border-color: var(--color-blue) !important;
+  color: #fff !important;
+}
+
+.aria-tree-search-container {
+  width: 100%;
+}
+
+.aria-tree-search-input {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--color-text-primary);
+  background: var(--color-background-secondary);
+  outline: none;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.aria-tree-search-input:focus {
+  border-color: var(--color-blue);
+  background: #fff;
+}

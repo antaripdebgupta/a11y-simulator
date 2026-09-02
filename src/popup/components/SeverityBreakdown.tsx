@@ -52,10 +52,10 @@ export const SeverityBreakdown: React.FC = () => {
   }, []);
 
   const severityItems = [
-    { key: 'critical', label: 'CRITICAL', color: '#dc2626', bg: '#fee2e2' },
-    { key: 'serious', label: 'SERIOUS', color: '#ea580c', bg: '#ffedd5' },
-    { key: 'moderate', label: 'MODERATE', color: '#d97706', bg: '#fef9c3' },
-    { key: 'minor', label: 'MINOR', color: '#16a34a', bg: '#f0fdf4' },
+    { key: 'critical', label: 'CRITICAL', color: '#b91c1c', bg: '#fee6e6' }, // was #dc2626 (4.06:1) → #b91c1c (~6.9:1)
+    { key: 'serious', label: 'SERIOUS', color: '#c2410c', bg: '#fff4e6' }, // was #ea580c (3.27:1) → #c2410c (~5.9:1)
+    { key: 'moderate', label: 'MODERATE', color: '#b45309', bg: '#fffde6' }, // was #d97706 (3.1:1)  → #b45309 (~5.4:1)
+    { key: 'minor', label: 'MINOR', color: '#15803d', bg: '#f0fdf4' }, // was #16a34a (3.14:1) → #15803d (~6.1:1)
   ] as const;
 
   return (

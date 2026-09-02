@@ -1,11 +1,7 @@
 import { IS_FIREFOX } from '../shared/platform';
 
 export type ColourBlindMode =
-  | 'none'
-  | 'deuteranopia'
-  | 'protanopia'
-  | 'tritanopia'
-  | 'achromatopsia';
+  'none' | 'deuteranopia' | 'protanopia' | 'tritanopia' | 'achromatopsia';
 
 const SVG_CONTAINER_ID = 'a11y-inspector-svg-filters';
 const STYLE_ELEMENT_ID = 'a11y-inspector-colour-blind-style';

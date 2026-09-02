@@ -35,7 +35,7 @@ describe('Custom Accessibility Rules', () => {
 
     it('should ignore SVGs inside a button that has its own text label', () => {
       const btn = document.createElement('button');
-      btn.textContent = 'Save';  // button has visible text → SVG is decorative
+      btn.textContent = 'Save'; // button has visible text → SVG is decorative
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       btn.appendChild(svg);
       container.appendChild(btn);
@@ -203,7 +203,7 @@ describe('Custom Accessibility Rules', () => {
       expect(result).not.toBeNull();
       expect(result?.id).toBe('focus-style-removed');
       // Should find global html rule
-      const selectors = result?.nodes?.map(n => n.target[0]);
+      const selectors = result?.nodes?.map((n) => n.target[0]);
       expect(selectors).toContain('html');
 
       styleEl.remove();

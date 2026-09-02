@@ -263,15 +263,16 @@ interface FeatureConfig {
   description: string;
 }
 
+const WCAG_FEATURE: FeatureConfig = {
+  key: 'axeEnabled',
+  storageKey: SK.AXE,
+  messageType: MessageType.TOGGLE_AXE,
+  Icon: ScanIcon,
+  name: 'WCAG Scanner',
+  description: 'Live violation count on badge',
+};
+
 const FEATURES: FeatureConfig[] = [
-  {
-    key: 'axeEnabled',
-    storageKey: SK.AXE,
-    messageType: MessageType.TOGGLE_AXE,
-    Icon: ScanIcon,
-    name: 'WCAG Scanner',
-    description: 'Live violation count on badge',
-  },
   {
     key: 'tabOrderEnabled',
     storageKey: SK.TAB_ORDER,
@@ -829,7 +830,7 @@ export const Popup: React.FC = () => {
       <header className="popup-header">
         <div className="popup-logo">
           <LogoIcon />
-          <span className="popup-logo-name">A11y Simulator</span>
+          <h1 className="popup-logo-name">A11y Simulator</h1>
         </div>
         <div
           className="popup-status"
@@ -841,271 +842,304 @@ export const Popup: React.FC = () => {
         </div>
       </header>
 
-      {view === 'main' ? (
-        <>
-          <div className="violation-bar" style={bannerStyle}>
-            <ViolationBadge
-              count={violationCount}
-              previousCount={previousViolationCount}
-              deltaDirection={
-                lastDeltaDirection === 'up' || lastDeltaDirection === 'down'
-                  ? lastDeltaDirection
-                  : null
-              }
-              textColor={bannerStyle.color}
-            />
-            {settings.intervalScanEnabled && (
-              <span className="interval-scan-dot" title="Interval scanning active" />
-            )}
-            {isAutoRescanning && (
-              <span
-                className="auto-rescan-dot"
-                title="Page content changed — re-scanning"
-                aria-label="Page content changed — re-scanning"
-                style={{
-                  display: 'inline-block',
-                  width: '10px',
-                  height: '10px',
-                  borderRadius: '50%',
-                  backgroundColor: '#f59e0b',
-                  marginLeft: '8px',
-                  boxShadow: '0 0 0 2px rgba(245, 158, 11, 0.4)',
-                }}
+      <main style={{ display: 'contents' }}>
+        {view === 'main' ? (
+          <>
+            <div className="violation-bar" style={bannerStyle}>
+              <ViolationBadge
+                count={violationCount}
+                previousCount={previousViolationCount}
+                deltaDirection={
+                  lastDeltaDirection === 'up' || lastDeltaDirection === 'down'
+                    ? lastDeltaDirection
+                    : null
+                }
+                textColor={bannerStyle.color}
               />
-            )}
-          </div>
+              {settings.intervalScanEnabled && (
+                <span className="interval-scan-dot" title="Interval scanning active" />
+              )}
+              {isAutoRescanning && (
+                <span
+                  className="auto-rescan-dot"
+                  title="Page content changed — re-scanning"
+                  aria-label="Page content changed — re-scanning"
+                  style={{
+                    display: 'inline-block',
+                    width: '10px',
+                    height: '10px',
+                    borderRadius: '50%',
+                    backgroundColor: '#f59e0b',
+                    marginLeft: '8px',
+                    boxShadow: '0 0 0 2px rgba(245, 158, 11, 0.4)',
+                  }}
+                />
+              )}
+            </div>
 
-          <SeverityBreakdown />
+            <SeverityBreakdown />
 
-          <section className="features-section" aria-labelledby="features-section-title">
-            <h2 id="features-section-title" className="sr-only">
-              Accessibility Features
-            </h2>
-            {FEATURES.map((feature) => {
-              const isOn = featureState[feature.key];
-              const nameId = `feature-name-${feature.key}`;
-              const descId = `feature-desc-${feature.key}`;
-              return (
-                <div key={feature.key} className="feature-row">
-                  <div className="feature-info">
-                    <feature.Icon />
-                    <div className="feature-text">
-                      <span id={nameId} className="feature-name">
-                        {feature.name}
-                      </span>
-                      <span id={descId} className="feature-desc toggle-description">
-                        {feature.description}
-                      </span>
+            <section className="features-section" aria-labelledby="features-section-title">
+              <h2 id="features-section-title" className="sr-only">
+                Accessibility Features
+              </h2>
+              {FEATURES.map((feature) => {
+                const isOn = featureState[feature.key];
+                const nameId = `feature-name-${feature.key}`;
+                const descId = `feature-desc-${feature.key}`;
+                return (
+                  <div key={feature.key} className="feature-row">
+                    <div className="feature-info">
+                      <feature.Icon />
+                      <div className="feature-text">
+                        <span id={nameId} className="feature-name">
+                          {feature.name}
+                        </span>
+                        <span id={descId} className="feature-desc toggle-description">
+                          {feature.description}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="feature-toggle">
+                      <ToggleSwitch
+                        checked={isOn}
+                        onChange={() => void handleToggle(feature, isOn)}
+                        label={`Toggle ${feature.name}`}
+                        describedBy={descId}
+                      />
                     </div>
                   </div>
-                  <div className="feature-toggle">
-                    <ToggleSwitch
-                      checked={isOn}
-                      onChange={() => void handleToggle(feature, isOn)}
-                      label={`Toggle ${feature.name}`}
-                      describedBy={descId}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </section>
+                );
+              })}
+            </section>
 
-          <section className="colour-blind-section" aria-labelledby="colour-blind-section-title">
-            <h2 id="colour-blind-section-title" className="sr-only">
-              Colour Blindness Simulation
-            </h2>
-            <ColourBlindPicker
-              value={featureState.colourBlindMode}
-              onChange={(mode) => void handleColourBlindChange(mode)}
-            />
-            {IS_FIREFOX && (
-              <p className="firefox-cb-note">
-                Firefox uses CSS approximation — colours are less precise than Chrome.
-              </p>
-            )}
-          </section>
+            <section className="colour-blind-section" aria-labelledby="colour-blind-section-title">
+              <h2 id="colour-blind-section-title" className="sr-only">
+                Colour Blindness Simulation
+              </h2>
+              <ColourBlindPicker
+                value={featureState.colourBlindMode}
+                onChange={(mode) => void handleColourBlindChange(mode)}
+              />
+              {IS_FIREFOX && (
+                <p className="firefox-cb-note">
+                  Firefox uses CSS approximation — colours are less precise than Chrome.
+                </p>
+              )}
+            </section>
 
-          {scanError && (
-            <div className="scan-error-banner" role="alert">
-              <span>{scanError}</span>
-              <button
-                type="button"
-                className="scan-error-retry-btn"
-                disabled={isScanning}
-                onClick={() => {
-                  setScanError(null);
-                  setIsScanning(true);
-                  void tryTabMessage({ type: MessageType.TOGGLE_AXE, payload: { enabled: true } });
-                }}
-              >
-                {isScanning ? 'Scanning…' : 'Retry Scan'}
-              </button>
-            </div>
-          )}
-
-          {contentScriptMissing && (
-            <div className="reload-warning" role="alert">
-              Reload the page to activate features
-            </div>
-          )}
-        </>
-      ) : view === 'contrast' ? (
-        <section className="settings-panel" role="region" aria-labelledby="contrast-checker-title">
-          <div className="settings-header">
-            <button
-              type="button"
-              className="settings-back-btn"
-              onClick={() => setView('main')}
-              aria-label="Back to main view"
-            >
-              <BackIcon />
-            </button>
-            <h2 id="contrast-checker-title" className="settings-title">
-              Contrast Checker
-            </h2>
-          </div>
-          <div style={{ padding: '10px 14px 14px' }}>
-            <ContrastChecker />
-          </div>
-        </section>
-      ) : (
-        <section className="settings-panel" role="region" aria-labelledby="settings-title">
-          <div className="settings-header">
-            <button
-              type="button"
-              className="settings-back-btn"
-              onClick={() => setView('main')}
-              aria-label="Back to main view"
-            >
-              <BackIcon />
-            </button>
-            <h2 id="settings-title" className="settings-title">
-              Extension Settings
-            </h2>
-          </div>
-
-          <div className="settings-list">
-            <div className="settings-row">
-              <div className="settings-info">
-                <span className="settings-name">Show violation count on badge</span>
-                <span className="settings-desc">
-                  Display active badge counts on the extension icon
-                </span>
-              </div>
-              <div className="settings-toggle">
-                <ToggleSwitch
-                  checked={settings.showBadgeCount}
-                  onChange={() => void handleToggleShowBadgeCount()}
-                  label="Toggle show violation count on badge"
-                />
-              </div>
-            </div>
-
-            <div className="settings-row">
-              <div className="settings-info">
-                <span className="settings-name">Auto-scan on page load</span>
-                <span className="settings-desc">
-                  Automatically analyze the page when it finishes loading
-                </span>
-              </div>
-              <div className="settings-toggle">
-                <ToggleSwitch
-                  checked={settings.autoScan}
-                  onChange={() => void handleToggleAutoScan()}
-                  label="Toggle auto-scan on page load"
-                />
-              </div>
-            </div>
-
-            <div className="settings-row">
-              <div className="settings-info">
-                <span className="settings-name">Persist last scan results</span>
-                <span className="settings-desc">
-                  Keep scan counts and violations across page sessions
-                </span>
-              </div>
-              <div className="settings-toggle">
-                <ToggleSwitch
-                  checked={settings.persistLastScan}
-                  onChange={() => void handleTogglePersistLastScan()}
-                  label="Toggle persist last scan results"
-                />
-              </div>
-            </div>
-
-            <div className="settings-row">
-              <div className="settings-info">
-                <div className="settings-label-wrapper">
-                  <span className="settings-name">Minimum severity to report</span>
-                </div>
-                <span className="settings-desc">
-                  Filter violations below chosen severity threshold
-                </span>
-              </div>
-              <div className="settings-select-container">
-                <select
-                  value={settings.minSeverity}
-                  onChange={(e) => void handleMinSeverityChange(e.target.value as MinSeverity)}
-                  className="settings-select"
-                  aria-label="Minimum severity to report"
+            {scanError && (
+              <div className="scan-error-banner" role="alert">
+                <span>{scanError}</span>
+                <button
+                  type="button"
+                  className="scan-error-retry-btn"
+                  disabled={isScanning}
+                  onClick={() => {
+                    setScanError(null);
+                    setIsScanning(true);
+                    void tryTabMessage({
+                      type: MessageType.TOGGLE_AXE,
+                      payload: { enabled: true },
+                    });
+                  }}
                 >
-                  <option value="minor">Minor (all)</option>
-                  <option value="moderate">Moderate+</option>
-                  <option value="serious">Serious+</option>
-                  <option value="critical">Critical only</option>
-                </select>
+                  {isScanning ? 'Scanning…' : 'Retry Scan'}
+                </button>
               </div>
-            </div>
+            )}
 
-            <div className="settings-row">
-              <div className="settings-info">
-                <span className="settings-name">Scan on interval</span>
-                <span className="settings-desc">
-                  Re-run axe-core automatically every N seconds on the active tab
-                </span>
-                {settings.intervalScanEnabled && (
-                  <div className="interval-input-container">
-                    <input
-                      type="text"
-                      className="interval-seconds-input"
-                      value={intervalInputVal}
-                      onChange={handleIntervalInputChange}
-                      onBlur={handleIntervalInputSave}
-                      onKeyDown={handleIntervalInputKeyDown}
-                      aria-label="Scan interval in seconds"
-                    />
-                    <span className="interval-input-suffix">seconds</span>
-                  </div>
-                )}
+            {contentScriptMissing && (
+              <div className="reload-warning" role="alert">
+                Reload the page to activate features
               </div>
-              <div className="settings-toggle">
-                <ToggleSwitch
-                  checked={settings.intervalScanEnabled}
-                  onChange={() => void handleToggleIntervalScan()}
-                  label="Toggle scan on interval"
-                />
-              </div>
-            </div>
-
-            <div className="settings-reset-container">
+            )}
+          </>
+        ) : view === 'contrast' ? (
+          <section
+            className="settings-panel"
+            role="region"
+            aria-labelledby="contrast-checker-title"
+          >
+            <div className="settings-header">
               <button
                 type="button"
-                className={`settings-reset-btn${resetSuccess ? ' settings-reset-btn--success' : ''}`}
-                onClick={() => void handleResetSettings()}
-                disabled={resetSuccess}
+                className="settings-back-btn"
+                onClick={() => setView('main')}
+                aria-label="Back to main view"
               >
-                {resetSuccess ? '✓ Settings reset' : 'Reset All Settings'}
+                <BackIcon />
               </button>
+              <h2 id="contrast-checker-title" className="settings-title">
+                Contrast Checker
+              </h2>
             </div>
-          </div>
-        </section>
-      )}
+            <div style={{ padding: '10px 14px 14px' }}>
+              <ContrastChecker />
+            </div>
+          </section>
+        ) : (
+          <section className="settings-panel" role="region" aria-labelledby="settings-title">
+            <div className="settings-header">
+              <button
+                type="button"
+                className="settings-back-btn"
+                onClick={() => setView('main')}
+                aria-label="Back to main view"
+              >
+                <BackIcon />
+              </button>
+              <h2 id="settings-title" className="settings-title">
+                Extension Settings
+              </h2>
+            </div>
+
+            <div className="settings-list">
+              <div
+                className="feature-row"
+                style={{ borderBottom: '0.5px solid var(--color-border)' }}
+              >
+                <div className="feature-info">
+                  <div className="feature-text">
+                    <span id="feature-name-axeEnabled" className="feature-name">
+                      {WCAG_FEATURE.name}
+                    </span>
+                    <span id="feature-desc-axeEnabled" className="feature-desc toggle-description">
+                      {WCAG_FEATURE.description}
+                    </span>
+                  </div>
+                </div>
+                <div className="feature-toggle">
+                  <ToggleSwitch
+                    checked={featureState.axeEnabled}
+                    onChange={() => void handleToggle(WCAG_FEATURE, featureState.axeEnabled)}
+                    label={`Toggle ${WCAG_FEATURE.name}`}
+                    describedBy="feature-desc-axeEnabled"
+                  />
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-info">
+                  <span className="settings-name">Show violation count on badge</span>
+                  <span className="settings-desc">
+                    Display active badge counts on the extension icon
+                  </span>
+                </div>
+                <div className="settings-toggle">
+                  <ToggleSwitch
+                    checked={settings.showBadgeCount}
+                    onChange={() => void handleToggleShowBadgeCount()}
+                    label="Toggle show violation count on badge"
+                  />
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-info">
+                  <span className="settings-name">Auto-scan on page load</span>
+                  <span className="settings-desc">
+                    Automatically analyze the page when it finishes loading
+                  </span>
+                </div>
+                <div className="settings-toggle">
+                  <ToggleSwitch
+                    checked={settings.autoScan}
+                    onChange={() => void handleToggleAutoScan()}
+                    label="Toggle auto-scan on page load"
+                  />
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-info">
+                  <span className="settings-name">Persist last scan results</span>
+                  <span className="settings-desc">
+                    Keep scan counts and violations across page sessions
+                  </span>
+                </div>
+                <div className="settings-toggle">
+                  <ToggleSwitch
+                    checked={settings.persistLastScan}
+                    onChange={() => void handleTogglePersistLastScan()}
+                    label="Toggle persist last scan results"
+                  />
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-info">
+                  <div className="settings-label-wrapper">
+                    <span className="settings-name">Minimum severity to report</span>
+                  </div>
+                  <span className="settings-desc">
+                    Filter violations below chosen severity threshold
+                  </span>
+                </div>
+                <div className="settings-select-container">
+                  <select
+                    value={settings.minSeverity}
+                    onChange={(e) => void handleMinSeverityChange(e.target.value as MinSeverity)}
+                    className="settings-select"
+                    aria-label="Minimum severity to report"
+                  >
+                    <option value="minor">Minor (all)</option>
+                    <option value="moderate">Moderate+</option>
+                    <option value="serious">Serious+</option>
+                    <option value="critical">Critical only</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-info">
+                  <span className="settings-name">Scan on interval</span>
+                  <span className="settings-desc">
+                    Re-run axe-core automatically every N seconds on the active tab
+                  </span>
+                  {settings.intervalScanEnabled && (
+                    <div className="interval-input-container">
+                      <input
+                        type="text"
+                        className="interval-seconds-input"
+                        value={intervalInputVal}
+                        onChange={handleIntervalInputChange}
+                        onBlur={handleIntervalInputSave}
+                        onKeyDown={handleIntervalInputKeyDown}
+                        aria-label="Scan interval in seconds"
+                      />
+                      <span className="interval-input-suffix">seconds</span>
+                    </div>
+                  )}
+                </div>
+                <div className="settings-toggle">
+                  <ToggleSwitch
+                    checked={settings.intervalScanEnabled}
+                    onChange={() => void handleToggleIntervalScan()}
+                    label="Toggle scan on interval"
+                  />
+                </div>
+              </div>
+
+              <div className="settings-reset-container">
+                <button
+                  type="button"
+                  className={`settings-reset-btn${resetSuccess ? ' settings-reset-btn--success' : ''}`}
+                  onClick={() => void handleResetSettings()}
+                  disabled={resetSuccess}
+                >
+                  {resetSuccess ? '✓ Settings reset' : 'Reset All Settings'}
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+      </main>
 
       <footer className="popup-footer">
         <div className="footer-layout">
           <button type="button" className="open-report-btn" onClick={handleOpenPanel}>
-            {IS_FIREFOX ? 'Open Sidebar' : 'Open Full Report'}
+            Open Full Report
           </button>
 
           <div className="footer-actions">

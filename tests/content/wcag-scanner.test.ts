@@ -88,7 +88,10 @@ describe('WCAG Scanner (content/index)', () => {
     mockScan.mockClear();
 
     fireMutations([
-      makeMutation({ type: 'childList', addedNodes: [document.createElement('div')] as unknown as NodeList }),
+      makeMutation({
+        type: 'childList',
+        addedNodes: [document.createElement('div')] as unknown as NodeList,
+      }),
     ]);
 
     vi.advanceTimersByTime(500);
@@ -104,7 +107,10 @@ describe('WCAG Scanner (content/index)', () => {
     mockScan.mockClear();
 
     fireMutations([
-      makeMutation({ type: 'childList', addedNodes: [document.createElement('div')] as unknown as NodeList }),
+      makeMutation({
+        type: 'childList',
+        addedNodes: [document.createElement('div')] as unknown as NodeList,
+      }),
     ]);
 
     vi.advanceTimersByTime(499);
@@ -158,4 +164,3 @@ describe('WCAG Scanner (content/index)', () => {
     expect(mockScan).toHaveBeenCalledTimes(1);
   });
 });
-

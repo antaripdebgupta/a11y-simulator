@@ -10,6 +10,15 @@ export const sendToBackground = async <T = unknown>(message: Message): Promise<T
   }
 };
 
+const isConnectionError = (error: unknown): boolean => {
+  const msg = error instanceof Error ? error.message : String(error);
+  return (
+    msg.includes('Could not establish connection') ||
+    msg.includes('Receiving end does not exist') ||
+    msg.includes('No tab with id')
+  );
+};
+
 export const sendToTab = async <T = unknown>(
   tabId: number,
   message: Message
@@ -18,7 +27,9 @@ export const sendToTab = async <T = unknown>(
     const response = await chrome.tabs.sendMessage(tabId, message);
     return response as T;
   } catch (error) {
-    console.error('Error sending message to tab:', error);
+    if (!isConnectionError(error)) {
+      console.error('Error sending message to tab:', error);
+    }
     return null;
   }
 };
@@ -31,7 +42,9 @@ export const sendToActiveTab = async <T = unknown>(message: Message): Promise<T 
     }
     return await sendToTab<T>(tab.id, message);
   } catch (error) {
-    console.error('Error sending message to active tab:', error);
+    if (!isConnectionError(error)) {
+      console.error('Error sending message to active tab:', error);
+    }
     return null;
   }
 };
