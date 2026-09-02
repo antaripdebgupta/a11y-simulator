@@ -64,6 +64,7 @@ export default [
         DOMException: 'readonly',
         HTMLTrackElement: 'readonly',
         HTMLVideoElement: 'readonly',
+        HTMLMediaElement: 'readonly',
       },
     },
     plugins: {

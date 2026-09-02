@@ -15,23 +15,10 @@ import type { ScanHistoryEntry } from '../shared/storage';
 import { startCrawl, stopCrawl, getCrawlStatus } from './crawler';
 import { openSidePanel, IS_FIREFOX } from '../shared/platform';
 
-function keepAlive(): void {
-  if (chrome.alarms) {
-    chrome.alarms.create('sw-keepalive', { periodInMinutes: 1 });
-  }
+// Clean up legacy keep-alive alarm to allow native MV3 service worker idle suspension
+if (chrome.alarms) {
+  chrome.alarms.clear('sw-keepalive').catch(() => {});
 }
-
-function startKeepAlive(): void {
-  keepAlive();
-}
-
-if (chrome.runtime?.onStartup) {
-  chrome.runtime.onStartup.addListener(startKeepAlive);
-}
-if (chrome.runtime?.onInstalled) {
-  chrome.runtime.onInstalled.addListener(startKeepAlive);
-}
-startKeepAlive();
 
 const BADGE_COLORS = {
   safe: '#1f7a1f',

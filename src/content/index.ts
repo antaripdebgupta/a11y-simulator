@@ -142,6 +142,50 @@ let _scanGeneration = 0;
 let _lastReportedCount: number | null = null;
 let _scanRunning = false;
 
+// Performance: only run scans when user has explicitly engaged with the extension
+let _scanEnabled = false;
+
+// Performance: suppress rescans during media playback to avoid stuttering
+let _mediaPlaying = false;
+let _mediaPlayingCount = 0;
+
+const _onMediaPlay = (): void => {
+  _mediaPlayingCount++;
+  _mediaPlaying = true;
+};
+
+const _onMediaPauseOrEnd = (): void => {
+  _mediaPlayingCount = Math.max(0, _mediaPlayingCount - 1);
+  if (_mediaPlayingCount === 0) {
+    _mediaPlaying = false;
+  }
+};
+
+const setupMediaPlaybackDetection = (): void => {
+  // Use capture phase to catch events from dynamically added media (e.g. YouTube)
+  document.addEventListener(
+    'playing',
+    (e) => {
+      if (e.target instanceof HTMLMediaElement) _onMediaPlay();
+    },
+    { capture: true }
+  );
+  document.addEventListener(
+    'pause',
+    (e) => {
+      if (e.target instanceof HTMLMediaElement) _onMediaPauseOrEnd();
+    },
+    { capture: true }
+  );
+  document.addEventListener(
+    'ended',
+    (e) => {
+      if (e.target instanceof HTMLMediaElement) _onMediaPauseOrEnd();
+    },
+    { capture: true }
+  );
+};
+
 const sendViolationCount = (count: number, generation: number): void => {
   // If a newer scan has started, discard this stale result
   if (generation !== _scanGeneration) {
@@ -184,6 +228,11 @@ const sendViolationCount = (count: number, generation: number): void => {
 };
 
 const runAndReportScan = async (): Promise<void> => {
+  if (!_scanEnabled) {
+    console.debug('[Content Script] Scan not enabled, skipping');
+    return;
+  }
+
   if (_scanRunning) {
     console.debug('[Content Script] Scan already running, skipping duplicate trigger');
     return;
@@ -202,11 +251,16 @@ const runAndReportScan = async (): Promise<void> => {
 };
 
 const scheduleRescan = (): void => {
+  if (!_scanEnabled || _mediaPlaying) {
+    return;
+  }
+
   if (rescanTimeout) {
     clearTimeout(rescanTimeout);
   }
 
   rescanTimeout = setTimeout(() => {
+    if (_mediaPlaying) return; // Re-check after debounce
     console.debug('[Content Script] Debounce timer fired, running scan');
     void runAndReportScan();
   }, RESCAN_DEBOUNCE_MS);
@@ -268,18 +322,23 @@ export function pauseRescan(durationMs = 500): void {
   }, durationMs);
 }
 
+const MAX_NODES_TO_CHECK = 10;
+
 const shouldTriggerRescan = (mutations: MutationRecord[]): boolean => {
-  if (suppressRescan) return false;
+  if (suppressRescan || !_scanEnabled || _mediaPlaying) return false;
 
   for (const mutation of mutations) {
     if (mutation.type === 'childList') {
-      // Check added nodes — ignore extension-injected elements
-      const realAddedNodes = [...mutation.addedNodes].filter((n) => !isExtensionNode(n as Node));
-      const realRemovedNodes = [...mutation.removedNodes].filter(
-        (n) => !isExtensionNode(n as Node)
-      );
-      if (realAddedNodes.length > 0 || realRemovedNodes.length > 0) {
-        return true;
+      // Performance: use for...of with early return instead of spreading into arrays
+      let checked = 0;
+      for (const node of mutation.addedNodes) {
+        if (checked++ >= MAX_NODES_TO_CHECK) return true; // many nodes = real change
+        if (!isExtensionNode(node)) return true;
+      }
+      checked = 0;
+      for (const node of mutation.removedNodes) {
+        if (checked++ >= MAX_NODES_TO_CHECK) return true;
+        if (!isExtensionNode(node)) return true;
       }
       continue;
     }
@@ -320,6 +379,7 @@ export const startPostLoadMutationObserver = (): void => {
     if (shouldTriggerRescan(mutations)) {
       if (postLoadDebounce) clearTimeout(postLoadDebounce);
       postLoadDebounce = setTimeout(() => {
+        if (_mediaPlaying) return; // Don't rescan during playback
         try {
           const res = chrome.runtime.sendMessage({ type: MessageType.AUTO_RESCAN_STARTED });
           if (res && typeof res.catch === 'function') res.catch(() => {});
@@ -348,9 +408,9 @@ export const startPostLoadMutationObserver = (): void => {
     if (postLoadObserver) {
       postLoadObserver.disconnect();
       postLoadObserver = null;
-      console.debug('[Content Script] 30s post-load MutationObserver stopped');
+      console.debug('[Content Script] 10s post-load MutationObserver stopped');
     }
-  }, 30000);
+  }, 10000);
 };
 
 const setupMutationObserver = (): void => {
@@ -500,6 +560,7 @@ const handleMessage = (
   }
 
   if (message.type === MessageType.REQUEST_AXE_SCAN) {
+    _scanEnabled = true; // Enable scanning on explicit request
     const payload = message.payload as RequestAxeScanPayload | undefined;
     onReady(() => {
       void requestAxeScanForCurrentTab(payload?.tabId).then((violations) => {
@@ -510,6 +571,7 @@ const handleMessage = (
   }
 
   if (message.type === 'RUN_SCAN') {
+    _scanEnabled = true; // Enable scanning on explicit request
     void runAndReportScan();
     sendResponse({ success: true });
     return;
@@ -935,65 +997,16 @@ const init = (): void => {
   setupColourBlindPostMessageBridge();
   setupKeyboardModePostMessageBridge();
   initHighlighter();
+  setupMediaPlaybackDetection();
 
   void (async () => {
     const autoScan = await getFromStorage<boolean>('autoScan', undefined, 'sync');
     if (autoScan !== false) {
-      // Wait for the DOM to settle before running the initial scan.
-      // Dynamic content (e.g. booking form radio buttons, date pickers) may
-      // not be injected until after document_idle. A MutationObserver resets
-      // a 1000 ms debounce timer on every mutation; when it fires with no
-      // further changes the DOM is stable and we scan. A 5 000 ms hard cap
-      // guarantees the scan always runs even on very slow pages.
-      const DOM_SETTLE_MS = 1000;
-      const DOM_SETTLE_CAP_MS = 5000;
-
-      let settleTimer: ReturnType<typeof setTimeout> | null = null;
-      let capTimer: ReturnType<typeof setTimeout> | null = null;
-      let settled = false;
-
-      const fireScan = () => {
-        if (settled) return;
-        settled = true;
-        if (settleTimer) clearTimeout(settleTimer);
-        if (capTimer) clearTimeout(capTimer);
-        if (settleObserver) {
-          settleObserver.disconnect();
-        }
-        console.debug('[Content Script] DOM settled, running initial auto-scan');
-        void runAndReportScan().then(() => {
-          startPostLoadMutationObserver();
-        });
-      };
-
-      const resetSettleTimer = () => {
-        if (settled) return;
-        if (settleTimer) clearTimeout(settleTimer);
-        settleTimer = setTimeout(fireScan, DOM_SETTLE_MS);
-      };
-
-      let settleObserver: MutationObserver | null = null;
-
-      if (document.body) {
-        settleObserver = new MutationObserver(() => {
-          resetSettleTimer();
-        });
-        settleObserver.observe(document.body, {
-          childList: true,
-          subtree: true,
-        });
-      }
-
-      // Start the initial debounce timer
-      resetSettleTimer();
-
-      // Hard cap: scan no later than DOM_SETTLE_CAP_MS after init
-      capTimer = setTimeout(() => {
-        if (!settled) {
-          console.debug('[Content Script] DOM settle cap reached, forcing initial auto-scan');
-          fireScan();
-        }
-      }, DOM_SETTLE_CAP_MS);
+      _scanEnabled = true;
+      console.debug('[Content Script] Initial auto-scan starting');
+      void runAndReportScan().then(() => {
+        startPostLoadMutationObserver();
+      });
     }
 
     const tabOrderEnabled = await getFromStorage<boolean>('tabOrderEnabled', undefined, 'sync');

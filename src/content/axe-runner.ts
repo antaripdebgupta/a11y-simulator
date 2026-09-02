@@ -239,6 +239,7 @@ export function detectMissingFocusStyles(): ReturnType<typeof buildSyntheticViol
   let hasGlobalOutlineNone = false;
   try {
     for (const sheet of document.styleSheets) {
+      if (hasGlobalOutlineNone) break;
       try {
         for (const rule of sheet.cssRules) {
           // eslint-disable-next-line no-undef
@@ -250,6 +251,7 @@ export function detectMissingFocusStyles(): ReturnType<typeof buildSyntheticViol
               (decl === 'none' || decl === '0' || decl === '0px')
             ) {
               hasGlobalOutlineNone = true;
+              break;
             }
           }
         }
@@ -606,8 +608,11 @@ export function detectTextSpacingWhitespace(): ReturnType<typeof buildSyntheticV
   const missed: Array<{ selector: string; html: string; fix: string }> = [];
   const seenParents = new Set<Element>();
 
+  const MAX_TEXT_NODES = 500;
+  let count = 0;
   let node: Node | null = walker.nextNode();
-  while (node) {
+  while (node && count < MAX_TEXT_NODES) {
+    count++;
     const parent = node.parentElement;
     if (parent && !seenParents.has(parent)) {
       const tagName = parent.tagName.toLowerCase();
@@ -655,7 +660,11 @@ export function detectTextSpacingWhitespace(): ReturnType<typeof buildSyntheticV
 }
 
 export function detectViewportTextResize(): ReturnType<typeof buildSyntheticViolation> | null {
-  const elements = document.querySelectorAll('*');
+  // Performance optimization: Target only elements with inline style attribute containing font-size / viewport units
+  // Avoid querySelectorAll('*') and iterating full CSS rules per element.
+  const elements = document.querySelectorAll(
+    '[style*="font-size"], [style*="vw"], [style*="vh"], [style*="vmin"]'
+  );
   const missed: Array<{ selector: string; html: string; fix: string }> = [];
   const seenSelectors = new Set<string>();
 
@@ -675,25 +684,6 @@ export function detectViewportTextResize(): ReturnType<typeof buildSyntheticViol
         const styleAttr = htmlEl.getAttribute('style') ?? '';
         if (/font-size\s*:\s*[^;]*\d+(vw|vh|vmin)/i.test(styleAttr) && !/calc\(/i.test(styleAttr)) {
           pureViewportUnit = true;
-        }
-      }
-
-      if (!pureViewportUnit && document.styleSheets) {
-        for (const sheet of document.styleSheets) {
-          try {
-            for (const rule of sheet.cssRules) {
-              if (rule instanceof window.CSSStyleRule && rule.style.fontSize) {
-                const fs = rule.style.fontSize;
-                if (isPureVwVh(fs) && htmlEl.matches(rule.selectorText)) {
-                  pureViewportUnit = true;
-                  break;
-                }
-              }
-            }
-          } catch {
-            /* skip cross-origin sheets */
-          }
-          if (pureViewportUnit) break;
         }
       }
 
@@ -833,7 +823,10 @@ export function detectUncertainContrast(): ReturnType<typeof buildSyntheticViola
   const missed: Array<{ selector: string; html: string; fix: string }> = [];
   const seenSelectors = new Set<string>();
 
-  textCandidates.forEach((el) => {
+  const MAX_CANDIDATES = 200;
+  const candidatesToCheck = Array.from(textCandidates).slice(0, MAX_CANDIDATES);
+
+  candidatesToCheck.forEach((el) => {
     try {
       if (el.closest('[data-a11y-simulator], [data-a11y-overlay]')) return;
       const htmlEl = el as HTMLElement;

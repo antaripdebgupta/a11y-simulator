@@ -277,10 +277,14 @@ export function checkFocusObscuredSticky(
   if (activeRect.width === 0 || activeRect.height === 0) return false;
   const activeArea = activeRect.width * activeRect.height;
 
-  const allElements = document.querySelectorAll('*');
+  // Targeted selector for elements likely to be fixed/sticky, avoiding querySelectorAll('*') + getComputedStyle loop on every element
+  const candidateSelector =
+    'header, nav, footer, aside, [style*="position"], [class*="sticky"], [class*="fixed"], [class*="header"], [class*="nav"], [class*="toolbar"], [class*="topbar"], [class*="banner"]';
+  const candidates = document.querySelectorAll(candidateSelector);
   let isObscured = false;
 
-  allElements.forEach((el) => {
+  candidates.forEach((el) => {
+    if (isObscured) return;
     if (el === activeEl || el.contains(activeEl) || activeEl.contains(el)) return;
     if (el.closest('#a11y-inspector-tab-overlay, [data-a11y-simulator]')) return;
 

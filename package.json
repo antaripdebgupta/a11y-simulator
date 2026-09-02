@@ -55,7 +55,7 @@
     "jsdom": "^30.0.1",
     "prettier": "^3.9.6",
     "sharp": "^0.35.4",
-    "typescript": "^6.0.3",
+    "typescript": "~5.8.3",
     "vite": "^8.2.2",
     "vite-plugin-chrome-extension": "^0.0.7",
     "vitest": "^4.1.11"

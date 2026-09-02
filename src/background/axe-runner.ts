@@ -203,7 +203,11 @@ const _doRunAxeScanForTab = async (tabId: number): Promise<Result[]> => {
 
           // Force axe to see explicit font sizes on tiny inherited-size elements
           const forcedElements: HTMLElement[] = [];
-          document.querySelectorAll('span, p, div').forEach((el) => {
+          const fontSizeCandidates = Array.from(document.querySelectorAll('span, p, div')).slice(
+            0,
+            500
+          );
+          fontSizeCandidates.forEach((el) => {
             const htmlEl = el as HTMLElement;
             const computed = window.getComputedStyle(htmlEl);
             const size = parseFloat(computed.fontSize);
@@ -344,7 +348,9 @@ const _doRunAxeScanForTab = async (tabId: number): Promise<Result[]> => {
               document.querySelectorAll(
                 'p, li, td, th, dt, dd, blockquote, figcaption, em, span, div'
               )
-            ).filter((el) => !isSimEl(el));
+            )
+              .filter((el) => !isSimEl(el))
+              .slice(0, 500);
             allTextEls.forEach((el) => {
               const text = (el as HTMLElement).innerText?.trim() || '';
               if (text.length < 10) return;
@@ -386,8 +392,12 @@ const _doRunAxeScanForTab = async (tabId: number): Promise<Result[]> => {
             }
 
             const blinkViolationNodes: unknown[] = [];
-            document.querySelectorAll('*').forEach((el) => {
-              if (isSimEl(el)) return;
+            const animCandidates = Array.from(
+              document.querySelectorAll('[style*="animation"], [class*="anim"], [class*="blink"]')
+            )
+              .filter((el) => !isSimEl(el))
+              .slice(0, 500);
+            animCandidates.forEach((el) => {
               const style = window.getComputedStyle(el as HTMLElement);
               const animName = style.animationName || '';
               const animDuration = parseFloat(style.animationDuration || '0');
