@@ -403,6 +403,20 @@ const processMessage = (
     return true;
   }
 
+  if (message.type === MessageType.TOGGLE_CONTRAST_OVERLAY) {
+    const payload = message.payload as { enabled?: boolean } | undefined;
+    const enabled = payload?.enabled === true;
+    void chrome.storage.sync
+      .set({ contrastOverlayEnabled: enabled })
+      .then(() => {
+        sendResponse({ success: true });
+      })
+      .catch((err) => {
+        sendResponse({ success: false, error: String(err) });
+      });
+    return true;
+  }
+
   if (message.type === MessageType.RESET_ALL_FEATURES) {
     chrome.tabs.query({ active: true, currentWindow: true }, async (tabs) => {
       const activeTab = tabs[0];

@@ -3,6 +3,7 @@ export const STORAGE_KEYS = {
   CACHE: 'cache',
   FOCUS_INDICATORS_ENABLED: 'focusIndicatorsEnabled',
   READING_ORDER_ENABLED: 'readingOrderEnabled',
+  CONTRAST_OVERLAY_ENABLED: 'contrastOverlayEnabled',
 } as const;
 
 export const MESSAGE_TIMEOUT = 5000;

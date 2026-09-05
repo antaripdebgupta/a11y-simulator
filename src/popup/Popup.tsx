@@ -24,6 +24,7 @@ const SK = {
   KEYBOARD_ONLY: 'keyboardOnlyEnabled',
   FOCUS_INDICATORS: 'focusIndicatorsEnabled',
   READING_ORDER: 'readingOrderEnabled',
+  CONTRAST_OVERLAY: 'contrastOverlayEnabled',
   COLOUR_BLIND: 'colourBlindMode',
 } as const;
 
@@ -34,6 +35,7 @@ interface FeatureState {
   keyboardOnlyEnabled: boolean;
   focusIndicatorsEnabled: boolean;
   readingOrderEnabled: boolean;
+  contrastOverlayEnabled: boolean;
   colourBlindMode: ColourBlindMode;
 }
 
@@ -44,6 +46,7 @@ const DEFAULT_FEATURE_STATE: FeatureState = {
   keyboardOnlyEnabled: false,
   focusIndicatorsEnabled: false,
   readingOrderEnabled: false,
+  contrastOverlayEnabled: false,
   colourBlindMode: 'none',
 };
 
@@ -182,6 +185,14 @@ const ReadingOrderIcon: React.FC = () => (
   </svg>
 );
 
+const ContrastOverlayIcon: React.FC = () => (
+  <svg className="feature-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.5" />
+    <path d="M10 3a7 7 0 0 1 0 14V3z" fill="currentColor" opacity="0.4" />
+    <circle cx="10" cy="10" r="2.5" stroke="currentColor" strokeWidth="1.3" />
+  </svg>
+);
+
 const SettingsIcon: React.FC = () => (
   <svg
     width="20"
@@ -280,6 +291,14 @@ const FEATURES: FeatureConfig[] = [
     Icon: TabOrderIcon,
     name: 'Tab Order',
     description: 'Visualise keyboard focus sequence',
+  },
+  {
+    key: 'contrastOverlayEnabled',
+    storageKey: 'contrastOverlayEnabled',
+    messageType: MessageType.TOGGLE_CONTRAST_OVERLAY,
+    Icon: ContrastOverlayIcon,
+    name: 'Contrast Overlay',
+    description: 'Highlight all contrast failures on page',
   },
   {
     key: 'screenReaderEnabled',
@@ -430,6 +449,7 @@ export const Popup: React.FC = () => {
         SK.KEYBOARD_ONLY,
         SK.FOCUS_INDICATORS,
         SK.READING_ORDER,
+        SK.CONTRAST_OVERLAY,
         SK.COLOUR_BLIND,
         'showBadgeCount',
         'autoScan',
@@ -470,6 +490,7 @@ export const Popup: React.FC = () => {
       setFeatureState({
         axeEnabled: stored[SK.AXE] === true,
         tabOrderEnabled: stored[SK.TAB_ORDER] === true,
+        contrastOverlayEnabled: stored[SK.CONTRAST_OVERLAY] === true,
         screenReaderEnabled: stored[SK.SCREEN_READER] === true,
         keyboardOnlyEnabled: stored[SK.KEYBOARD_ONLY] === true,
         focusIndicatorsEnabled: stored[SK.FOCUS_INDICATORS] === true,
@@ -597,6 +618,44 @@ export const Popup: React.FC = () => {
           }
         });
       } else if (areaName === 'sync') {
+        setFeatureState((prev) => {
+          let updated = false;
+          const next = { ...prev };
+          if (changes[SK.CONTRAST_OVERLAY]?.newValue !== undefined) {
+            next.contrastOverlayEnabled = changes[SK.CONTRAST_OVERLAY]?.newValue === true;
+            updated = true;
+          }
+          if (changes[SK.AXE]?.newValue !== undefined) {
+            next.axeEnabled = changes[SK.AXE]?.newValue === true;
+            updated = true;
+          }
+          if (changes[SK.TAB_ORDER]?.newValue !== undefined) {
+            next.tabOrderEnabled = changes[SK.TAB_ORDER]?.newValue === true;
+            updated = true;
+          }
+          if (changes[SK.SCREEN_READER]?.newValue !== undefined) {
+            next.screenReaderEnabled = changes[SK.SCREEN_READER]?.newValue === true;
+            updated = true;
+          }
+          if (changes[SK.KEYBOARD_ONLY]?.newValue !== undefined) {
+            next.keyboardOnlyEnabled = changes[SK.KEYBOARD_ONLY]?.newValue === true;
+            updated = true;
+          }
+          if (changes[SK.FOCUS_INDICATORS]?.newValue !== undefined) {
+            next.focusIndicatorsEnabled = changes[SK.FOCUS_INDICATORS]?.newValue === true;
+            updated = true;
+          }
+          if (changes[SK.READING_ORDER]?.newValue !== undefined) {
+            next.readingOrderEnabled = changes[SK.READING_ORDER]?.newValue === true;
+            updated = true;
+          }
+          if (changes[SK.COLOUR_BLIND]?.newValue !== undefined) {
+            next.colourBlindMode =
+              (changes[SK.COLOUR_BLIND]?.newValue as ColourBlindMode) ?? 'none';
+            updated = true;
+          }
+          return updated ? next : prev;
+        });
         setSettings((prev) => {
           const next = { ...prev };
           if (changes.intervalScanEnabled) {
@@ -879,39 +938,41 @@ export const Popup: React.FC = () => {
 
             <SeverityBreakdown />
 
-            <section className="features-section" aria-labelledby="features-section-title">
-              <h2 id="features-section-title" className="sr-only">
-                Accessibility Features
-              </h2>
-              {FEATURES.map((feature) => {
-                const isOn = featureState[feature.key];
-                const nameId = `feature-name-${feature.key}`;
-                const descId = `feature-desc-${feature.key}`;
-                return (
-                  <div key={feature.key} className="feature-row">
-                    <div className="feature-info">
-                      <feature.Icon />
-                      <div className="feature-text">
-                        <span id={nameId} className="feature-name">
-                          {feature.name}
-                        </span>
-                        <span id={descId} className="feature-desc toggle-description">
-                          {feature.description}
-                        </span>
+            <div className="features-section-wrapper">
+              <section className="features-section" aria-labelledby="features-section-title">
+                <h2 id="features-section-title" className="sr-only">
+                  Accessibility Features
+                </h2>
+                {FEATURES.map((feature) => {
+                  const isOn = featureState[feature.key];
+                  const nameId = `feature-name-${feature.key}`;
+                  const descId = `feature-desc-${feature.key}`;
+                  return (
+                    <div key={feature.key} className="feature-row">
+                      <div className="feature-info">
+                        <feature.Icon />
+                        <div className="feature-text">
+                          <span id={nameId} className="feature-name">
+                            {feature.name}
+                          </span>
+                          <span id={descId} className="feature-desc toggle-description">
+                            {feature.description}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="feature-toggle">
+                        <ToggleSwitch
+                          checked={isOn}
+                          onChange={() => void handleToggle(feature, isOn)}
+                          label={`Toggle ${feature.name}`}
+                          describedBy={descId}
+                        />
                       </div>
                     </div>
-                    <div className="feature-toggle">
-                      <ToggleSwitch
-                        checked={isOn}
-                        onChange={() => void handleToggle(feature, isOn)}
-                        label={`Toggle ${feature.name}`}
-                        describedBy={descId}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </section>
+                  );
+                })}
+              </section>
+            </div>
 
             <section className="colour-blind-section" aria-labelledby="colour-blind-section-title">
               <h2 id="colour-blind-section-title" className="sr-only">

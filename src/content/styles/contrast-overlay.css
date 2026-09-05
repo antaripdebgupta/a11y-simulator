@@ -1,0 +1,746 @@
+#a11y-contrast-overlay,
+#a11y-contrast-overlay * {
+  box-sizing: border-box;
+}
+
+#a11y-contrast-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 2147483647;
+  pointer-events: none;
+  overflow: visible;
+  font-family:
+    Inter,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  line-height: 1.4;
+}
+
+/* OVERLAY BOXES */
+
+#a11y-contrast-overlay .a11y-contrast-box {
+  position: fixed;
+  pointer-events: none;
+  border-radius: 3px;
+  transition:
+    box-shadow 120ms ease,
+    background 120ms ease;
+  will-change: left, top, width, height;
+}
+
+/* Applied during carousel/slider animations to prevent position lag */
+#a11y-contrast-overlay .a11y-contrast-box.no-transition {
+  transition:
+    box-shadow 120ms ease,
+    background 120ms ease !important;
+  /* left, top, width, height transitions removed — JS sets exact position each frame */
+}
+
+#a11y-contrast-overlay .a11y-contrast-box--aa {
+  border: 3px solid #dc2626;
+  background: rgba(220, 38, 38, 0.08);
+}
+
+#a11y-contrast-overlay .a11y-contrast-box--aaa {
+  border: 3px solid #d97706;
+  background: rgba(217, 119, 6, 0.08);
+}
+
+#a11y-contrast-overlay .a11y-contrast-box--aa.active {
+  border: 4px solid #b91c1c;
+  background: rgba(220, 38, 38, 0.16);
+  box-shadow:
+    0 0 0 3px rgba(220, 38, 38, 0.2),
+    0 0 22px rgba(220, 38, 38, 0.45);
+}
+
+#a11y-contrast-overlay .a11y-contrast-box--aaa.active {
+  border: 4px solid #b45309;
+  background: rgba(217, 119, 6, 0.16);
+  box-shadow:
+    0 0 0 3px rgba(217, 119, 6, 0.2),
+    0 0 22px rgba(217, 119, 6, 0.45);
+}
+
+/* BADGES */
+
+#a11y-contrast-overlay .a11y-contrast-badge {
+  position: absolute;
+  top: -28px;
+  left: -3px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  color: #ffffff;
+  border-radius: 4px 4px 4px 0;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  user-select: none;
+}
+
+#a11y-contrast-overlay .a11y-contrast-badge--aa {
+  background: #dc2626;
+}
+
+#a11y-contrast-overlay .a11y-contrast-badge--aaa {
+  background: #d97706;
+}
+
+#a11y-contrast-overlay .a11y-contrast-badge::before {
+  content: '⚡';
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+}
+
+/* DETAIL CARD */
+
+#a11y-contrast-overlay .a11y-contrast-card {
+  position: fixed;
+  width: 400px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  background: #ffffff;
+  color: #111827;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.22),
+    0 6px 16px rgba(0, 0, 0, 0.12);
+  pointer-events: auto;
+  opacity: 0;
+  transform: translateY(6px) scale(0.985);
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+  scrollbar-width: thin;
+  z-index: 2147483647;
+}
+
+#a11y-contrast-overlay .a11y-contrast-card.visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+#a11y-contrast-overlay .a11y-contrast-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  color: #ffffff;
+}
+
+#a11y-contrast-overlay .a11y-contrast-card-header--aa {
+  background: #dc2626;
+}
+
+#a11y-contrast-overlay .a11y-contrast-card-header--aaa {
+  background: #d97706;
+}
+
+#a11y-contrast-overlay .a11y-contrast-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 750;
+}
+
+#a11y-contrast-overlay .a11y-contrast-title-icon {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+#a11y-contrast-overlay .a11y-contrast-card-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+#a11y-contrast-overlay .a11y-contrast-severity {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.22);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+#a11y-contrast-overlay .a11y-contrast-card-close-btn {
+  border: 0;
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  border-radius: 4px;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  transition: background 120ms ease;
+}
+
+#a11y-contrast-overlay .a11y-contrast-card-close-btn:hover {
+  background: rgba(255, 255, 255, 0.35);
+}
+
+/* CARD BODY & SECTIONS */
+
+#a11y-contrast-overlay .a11y-contrast-card-body {
+  padding: 14px;
+}
+
+#a11y-contrast-overlay .a11y-contrast-help {
+  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #111827;
+}
+
+#a11y-contrast-overlay .a11y-contrast-description {
+  margin-bottom: 12px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #4b5563;
+}
+
+#a11y-contrast-overlay .a11y-contrast-section {
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid #e5e7eb;
+}
+
+#a11y-contrast-overlay .a11y-contrast-section-title {
+  margin-bottom: 6px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  font-weight: 800;
+  color: #6b7280;
+}
+
+/* RATIO DISPLAY */
+
+#a11y-contrast-overlay .a11y-contrast-ratio {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 10px 12px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+}
+
+#a11y-contrast-overlay .a11y-contrast-ratio--aaa {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+#a11y-contrast-overlay .a11y-contrast-ratio-value {
+  font-size: 22px;
+  line-height: 1;
+  font-weight: 900;
+  color: #dc2626;
+}
+
+#a11y-contrast-overlay .a11y-contrast-ratio-value--aaa {
+  color: #d97706;
+}
+
+#a11y-contrast-overlay .a11y-contrast-ratio-required {
+  text-align: right;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #6b7280;
+}
+
+#a11y-contrast-overlay .a11y-contrast-ratio-required strong {
+  color: #111827;
+  font-size: 13px;
+}
+
+/* COLORS */
+
+#a11y-contrast-overlay .a11y-contrast-colors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+#a11y-contrast-overlay .a11y-contrast-color {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+}
+
+#a11y-contrast-overlay .a11y-contrast-swatch {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+
+#a11y-contrast-overlay .a11y-contrast-color-label {
+  font-size: 9px;
+  font-weight: 600;
+  color: #6b7280;
+  margin-bottom: 2px;
+  text-transform: uppercase;
+}
+
+#a11y-contrast-overlay .a11y-contrast-color-value {
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #111827;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* SUGGESTED FIX */
+
+#a11y-contrast-overlay .a11y-contrast-suggested {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 7px;
+  margin-top: 6px;
+}
+
+#a11y-contrast-overlay .a11y-contrast-suggested-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+#a11y-contrast-overlay .a11y-contrast-suggested-text {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #166534;
+}
+
+#a11y-contrast-overlay .a11y-contrast-suggested-hex {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 700;
+  color: #14532d;
+}
+
+#a11y-contrast-overlay .a11y-contrast-suggested-ratio {
+  color: #15803d;
+  font-weight: 600;
+}
+
+#a11y-contrast-overlay .a11y-contrast-copy-color-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  background: #166534;
+  color: #ffffff;
+  border: 1px solid #15803d;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 120ms ease;
+  user-select: none;
+  white-space: nowrap;
+}
+
+#a11y-contrast-overlay .a11y-contrast-copy-color-btn:hover {
+  background: #15803d;
+  color: #ffffff;
+}
+
+#a11y-contrast-overlay .a11y-contrast-copy-color-btn:active {
+  transform: scale(0.96);
+}
+
+#a11y-contrast-overlay .a11y-contrast-copy-color-btn.copied {
+  background: #059669;
+  border-color: #047857;
+  color: #ffffff;
+}
+
+/* CODE SNIPPET & COPY */
+
+#a11y-contrast-overlay .a11y-contrast-snippet-container {
+  position: relative;
+  margin-top: 6px;
+}
+
+#a11y-contrast-overlay .a11y-contrast-snippet {
+  margin: 0;
+  padding: 10px 12px;
+  background: #1e293b;
+  color: #f1f5f9;
+  border-radius: 7px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow-x: auto;
+}
+
+#a11y-contrast-overlay .a11y-contrast-copy-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  background: #334155;
+  color: #e2e8f0;
+  border: 1px solid #475569;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 120ms ease;
+  user-select: none;
+}
+
+#a11y-contrast-overlay .a11y-contrast-copy-btn:hover {
+  background: #475569;
+  color: #ffffff;
+}
+
+#a11y-contrast-overlay .a11y-contrast-copy-btn:active {
+  transform: scale(0.96);
+}
+
+#a11y-contrast-overlay .a11y-contrast-copy-btn.copied {
+  background: #16a34a;
+  border-color: #15803d;
+  color: #ffffff;
+}
+
+/* TYPOGRAPHY & META */
+
+#a11y-contrast-overlay .a11y-contrast-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+#a11y-contrast-overlay .a11y-contrast-meta-item {
+  padding: 7px 9px;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+}
+
+#a11y-contrast-overlay .a11y-contrast-meta-label {
+  font-size: 9px;
+  color: #6b7280;
+  margin-bottom: 2px;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+#a11y-contrast-overlay .a11y-contrast-meta-value {
+  font-size: 11px;
+  font-weight: 700;
+  color: #111827;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ------------------------------
+   ELEMENT / SELECTOR / WHY FAILS
+   ------------------------------ */
+
+#a11y-contrast-overlay .a11y-contrast-message {
+  padding: 8px 10px;
+  border-left: 3px solid #dc2626;
+  background: #fef2f2;
+  color: #7f1d1d;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+#a11y-contrast-overlay .a11y-contrast-code {
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  max-height: 80px;
+  overflow-y: auto;
+}
+
+#a11y-contrast-overlay .a11y-contrast-selector {
+  background: #0f172a;
+  color: #cbd5e1;
+}
+
+#a11y-contrast-overlay .a11y-contrast-element {
+  background: #f8fafc;
+  color: #334155;
+  border: 1px solid #e2e8f0;
+}
+
+/* CARD FOOTER */
+
+#a11y-contrast-overlay .a11y-contrast-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-top: 1px solid #e5e7eb;
+  background: #f9fafb;
+  font-size: 10px;
+  color: #6b7280;
+}
+
+#a11y-contrast-overlay .a11y-contrast-count {
+  font-weight: 800;
+  color: #111827;
+}
+
+/* TOOLBAR */
+
+#a11y-contrast-overlay .a11y-contrast-toolbar {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  background: rgba(15, 23, 42, 0.94);
+  backdrop-filter: blur(8px);
+  color: #ffffff;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 10px 25px rgba(0, 0, 0, 0.3),
+    0 4px 10px rgba(0, 0, 0, 0.15);
+  font-size: 11px;
+  pointer-events: auto;
+  user-select: none;
+  z-index: 2147483647;
+}
+
+#a11y-contrast-overlay .a11y-contrast-toolbar-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+#a11y-contrast-overlay .a11y-contrast-toolbar-stat-aa {
+  color: #fca5a5;
+}
+
+#a11y-contrast-overlay .a11y-contrast-toolbar-stat-aaa {
+  color: #fcd34d;
+}
+
+#a11y-contrast-overlay .a11y-contrast-filter-btn {
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 120ms ease;
+}
+
+#a11y-contrast-overlay .a11y-contrast-filter-btn--aa.active {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+#a11y-contrast-overlay .a11y-contrast-filter-btn--aa:not(.active) {
+  background: rgba(220, 38, 38, 0.18);
+  color: #fca5a5;
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+
+#a11y-contrast-overlay .a11y-contrast-filter-btn--aaa.active {
+  background: #d97706;
+  color: #ffffff;
+}
+
+#a11y-contrast-overlay .a11y-contrast-filter-btn--aaa:not(.active) {
+  background: rgba(217, 119, 6, 0.18);
+  color: #fde68a;
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+
+#a11y-contrast-overlay .a11y-contrast-toolbar-divider {
+  width: 1px;
+  height: 14px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+#a11y-contrast-overlay .a11y-contrast-nav-btn,
+#a11y-contrast-overlay .a11y-contrast-close-btn {
+  border: 0;
+  background: #334155;
+  color: #ffffff;
+  border-radius: 4px;
+  min-width: 24px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  transition: background 120ms ease;
+}
+
+#a11y-contrast-overlay .a11y-contrast-nav-btn:hover,
+#a11y-contrast-overlay .a11y-contrast-close-btn:hover {
+  background: #475569;
+}
+
+#a11y-contrast-overlay .a11y-contrast-close-btn:hover {
+  background: #dc2626;
+}
+
+#a11y-contrast-overlay .a11y-contrast-counter {
+  font-size: 10px;
+  color: #94a3b8;
+  padding: 0 4px;
+}
+
+#a11y-contrast-overlay .a11y-contrast-off,
+#a11y-contrast-overlay .a11y-off,
+#__a11y_contrast_debugger__ .a11y-off {
+  display: none !important;
+}
+
+/* Container-level highlight — wraps the whole carousel/section */
+#a11y-contrast-overlay .a11y-container-highlight,
+#__a11y_contrast_debugger__ .a11y-container-highlight {
+  position: fixed;
+  pointer-events: none;
+  border: 2px dashed #d97706;
+  background: rgba(217, 119, 6, 0.04);
+  border-radius: 6px;
+  z-index: 2147483640; /* just below element boxes */
+}
+
+#a11y-contrast-overlay .a11y-container-badge,
+#__a11y_contrast_debugger__ .a11y-container-badge {
+  position: absolute;
+  top: -24px;
+  left: 0;
+  padding: 3px 10px;
+  background: #d97706;
+  color: white;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 4px 4px 4px 0;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+/* Add to contrast-overlay.css */
+
+/* During animations, boxes should track precisely without transitions */
+#a11y-contrast-overlay .a11y-contrast-box.a11y-transitioning {
+  transition: none !important;
+  will-change: left, top, width, height;
+}
+
+/* Ensure boxes are rendered on their own layer for performance */
+#a11y-contrast-overlay .a11y-contrast-box {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+/* Container highlights should also track smoothly */
+#a11y-contrast-overlay .a11y-container-highlight,
+#__a11y_contrast_debugger__ .a11y-container-highlight {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  transition: none !important; /* No transitions during animations */
+}
+
+/* When container is transitioning, highlights should track precisely */
+#a11y-contrast-overlay .a11y-container-highlight.a11y-transitioning,
+#__a11y_contrast_debugger__ .a11y-container-highlight.a11y-transitioning {
+  transition: none !important;
+  will-change: left, top, width, height;
+}
+
+@media (prefers-contrast: high) {
+  #a11y-contrast-overlay .a11y-contrast-box {
+    border-width: 4px !important;
+  }
+  #a11y-contrast-overlay .a11y-contrast-card {
+    border-width: 2px !important;
+    border-color: #000000 !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #a11y-contrast-overlay .a11y-contrast-box,
+  #a11y-contrast-overlay .a11y-contrast-card {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+@media print {
+  #a11y-contrast-overlay {
+    display: none !important;
+  }
+}

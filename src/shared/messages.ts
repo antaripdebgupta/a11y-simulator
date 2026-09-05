@@ -14,6 +14,7 @@ export enum MessageType {
   TOGGLE_KEYBOARD_ONLY = 'TOGGLE_KEYBOARD_ONLY',
   TOGGLE_FOCUS_INDICATORS = 'TOGGLE_FOCUS_INDICATORS',
   TOGGLE_READING_ORDER = 'TOGGLE_READING_ORDER',
+  TOGGLE_CONTRAST_OVERLAY = 'TOGGLE_CONTRAST_OVERLAY',
   HIGHLIGHT_ELEMENT = 'HIGHLIGHT_ELEMENT',
   REQUEST_ARIA_TREE = 'REQUEST_ARIA_TREE',
   REQUEST_READING_ORDER_STATS = 'REQUEST_READING_ORDER_STATS',
@@ -69,6 +70,10 @@ export interface ToggleFocusIndicatorsPayload {
 }
 
 export interface ToggleReadingOrderPayload {
+  enabled: boolean;
+}
+
+export interface ToggleContrastOverlayPayload {
   enabled: boolean;
 }
 

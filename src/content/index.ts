@@ -5,6 +5,7 @@ import { applyColourBlindFilter, type ColourBlindMode } from './colour-blind';
 import { enableKeyboardOnly, disableKeyboardOnly, isKeyboardOnlyActive } from './keyboard-mode';
 import { enableFocusIndicators, disableFocusIndicators } from './focus-indicators';
 import { ReadingOrderOverlay, isReadingOrderActive } from './reading-order';
+import { toggleContrastOverlay } from './contrast-overlay';
 import { initHighlighter } from './highlighter';
 import { buildAriaTree } from './aria-tree';
 import {
@@ -19,12 +20,14 @@ import {
   type ToggleKeyboardOnlyPayload,
   type ToggleFocusIndicatorsPayload,
   type ToggleReadingOrderPayload,
+  type ToggleContrastOverlayPayload,
 } from '../shared/messages';
 import { getFromStorage, setInStorage } from '../shared/storage';
 import './styles/colour-blind.css';
 import './styles/keyboard-mode.css';
 import './styles/focus-indicators.css';
 import './styles/reading-order.css';
+import './styles/contrast-overlay.css';
 
 type TabOrderBridgeAction = 'enable' | 'disable' | 'status' | 'verify';
 
@@ -551,6 +554,22 @@ const handleMessage = (
     return;
   }
 
+  if (message.type === MessageType.TOGGLE_CONTRAST_OVERLAY) {
+    const payload = message.payload as ToggleContrastOverlayPayload;
+    pauseRescan(600);
+
+    if (payload.enabled) {
+      void toggleContrastOverlay(true);
+      void setInStorage('contrastOverlayEnabled', true, 'sync');
+    } else {
+      void toggleContrastOverlay(false);
+      void setInStorage('contrastOverlayEnabled', false, 'sync');
+    }
+
+    sendResponse({ success: true });
+    return;
+  }
+
   if (message.type === MessageType.REQUEST_READING_ORDER_STATS) {
     const total = document.querySelectorAll('[data-a11y-reading-tracked]').length;
     const mismatches = document.querySelectorAll('[data-a11y-reading-mismatch]').length;
@@ -1057,6 +1076,15 @@ const init = (): void => {
     );
     if (readingOrderEnabled) {
       readingOrderOverlay.enable();
+    }
+
+    const contrastOverlayEnabled = await getFromStorage<boolean>(
+      'contrastOverlayEnabled',
+      undefined,
+      'sync'
+    );
+    if (contrastOverlayEnabled) {
+      void toggleContrastOverlay(true);
     }
     contentScriptReady = true;
     pendingScanResolvers.forEach((fn) => fn());
