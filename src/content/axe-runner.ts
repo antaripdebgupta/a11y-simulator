@@ -368,11 +368,14 @@ function findMissedContrastElements(existingSelectors: Set<string>): Array<{
   try {
     // Check inline text nodes in elements with explicit background parents
     const candidates = document.querySelectorAll(
-      'nav a, nav button, header a, header button, ' +
-        '[style*="background"] a, [style*="background"] button'
+      'a > h1, a > h2, a > h3, a > h4, a > h5, a > h6, ' +
+        'a > p, a > span, a > strong, a > em, ' +
+        'nav a, header a, footer a, ' +
+        '[class*="deal"] a, [class*="card"] a, [class*="promo"] a, [class*="offer"] a'
     );
+    const cappedCandidates = Array.from(candidates).slice(0, 300);
 
-    candidates.forEach((el) => {
+    cappedCandidates.forEach((el) => {
       try {
         const selector = generateSelector(el); // use existing selector logic
         if (existingSelectors.has(selector)) return; // already caught by axe
@@ -598,52 +601,78 @@ export function detectLinkOpensNewWindow(): ReturnType<typeof buildSyntheticViol
   });
 }
 
-export function detectTextSpacingWhitespace(): ReturnType<typeof buildSyntheticViolation> | null {
-  const walker = document.createTreeWalker(
-    document.body || document.documentElement,
-    window.NodeFilter.SHOW_TEXT,
-    null
-  );
+const TEXT_SPACING_SELECTOR =
+  'p, li, td, th, caption, label, span, a, h1, h2, h3, h4, h5, h6, dt, dd, figcaption, blockquote, cite, abbr, em, strong, small, b, i, u, s';
 
-  const missed: Array<{ selector: string; html: string; fix: string }> = [];
-  const seenParents = new Set<Element>();
+function evaluateTextSpacingWhitespaceNode(node: Element): boolean {
+  // Only inspect direct text node children — not the full subtree.
+  // This prevents body/div containers from being flagged because a
+  // deeply nested element happens to have consecutive spaces.
+  const directTextContent = Array.from(node.childNodes)
+    .filter((child) => child.nodeType === Node.TEXT_NODE)
+    .map((child) => child.textContent ?? '')
+    .join('');
 
-  const MAX_TEXT_NODES = 500;
-  let count = 0;
-  let node: Node | null = walker.nextNode();
-  while (node && count < MAX_TEXT_NODES) {
-    count++;
-    const parent = node.parentElement;
-    if (parent && !seenParents.has(parent)) {
-      const tagName = parent.tagName.toLowerCase();
-      const isExcludedTag =
-        ['pre', 'code', 'script', 'style'].includes(tagName) ||
-        Boolean(parent.closest('pre, code, script, style'));
-      const isSimulator = Boolean(
-        parent.closest('[data-a11y-simulator], [data-a11y-overlay], #a11y-sr-root')
-      );
+  // Must have actual visible text — skip whitespace-only nodes
+  if (!directTextContent.trim()) return true; // pass — no direct text
 
-      if (!isExcludedTag && !isSimulator) {
-        const text = node.nodeValue ?? '';
-        if (/ {2,}/.test(text)) {
-          seenParents.add(parent);
-          const id = parent.id;
-          const selector = id
-            ? `${tagName}#${id}`
-            : parent.className && typeof parent.className === 'string' && parent.className.trim()
-              ? `${tagName}.${parent.className.trim().split(' ')[0]}`
-              : tagName;
+  // Check for 2+ consecutive space characters in the direct text
+  // that are NOT at the start/end (those are normal HTML whitespace)
+  const interior = directTextContent.replace(/^\s+|\s+$/g, '');
+  if (!/ {2,}/.test(interior)) return true; // pass
 
-          missed.push({
-            selector,
-            html: parent.outerHTML.slice(0, 120),
-            fix: 'Text contains consecutive space characters used for visual spacing — this breaks screen reader pronunciation. Use CSS letter-spacing instead.',
-          });
-        }
-      }
-    }
-    node = walker.nextNode();
+  // Additional guard: skip elements that are inside <pre> or <code>
+  // where consecutive spaces are intentional and correct
+  let ancestor = node.parentElement;
+  while (ancestor) {
+    const tag = ancestor.tagName.toLowerCase();
+    if (tag === 'pre' || tag === 'code' || tag === 'textarea') return true; // pass
+    ancestor = ancestor.parentElement;
   }
+
+  // Skip script and style elements
+  const tag = node.tagName?.toLowerCase();
+  if (tag === 'script' || tag === 'style' || tag === 'noscript') return true;
+
+  // Skip elements with display:none or visibility:hidden
+  try {
+    const style = window.getComputedStyle(node as HTMLElement);
+    if (style.display === 'none' || style.visibility === 'hidden') return true;
+  } catch {
+    return true;
+  }
+
+  return false; // fail — genuine consecutive-space text formatting
+}
+
+export function detectTextSpacingWhitespace(): ReturnType<typeof buildSyntheticViolation> | null {
+  const candidates = document.querySelectorAll(TEXT_SPACING_SELECTOR);
+  const missed: Array<{ selector: string; html: string; fix: string }> = [];
+
+  candidates.forEach((el) => {
+    try {
+      if (el.closest('[data-a11y-simulator], [data-a11y-overlay], #a11y-sr-root')) return;
+
+      const passes = evaluateTextSpacingWhitespaceNode(el);
+      if (!passes) {
+        const id = el.id;
+        const tagName = el.tagName.toLowerCase();
+        const selector = id
+          ? `${tagName}#${id}`
+          : el.className && typeof el.className === 'string' && el.className.trim()
+            ? `${tagName}.${el.className.trim().split(' ')[0]}`
+            : tagName;
+
+        missed.push({
+          selector,
+          html: el.outerHTML.slice(0, 120),
+          fix: 'Text contains consecutive space characters used for visual spacing — this breaks screen reader pronunciation. Use CSS letter-spacing instead.',
+        });
+      }
+    } catch {
+      /* skip */
+    }
+  });
 
   if (missed.length === 0) return null;
 
@@ -889,6 +918,557 @@ export function detectUncertainContrast(): ReturnType<typeof buildSyntheticViola
   });
 }
 
+export function detectMissingAutocomplete(): ReturnType<typeof buildSyntheticViolation> | null {
+  // Map of input signals → required autocomplete token
+  // Key: regex tested against type|placeholder|aria-label|name|id (lowercased, combined)
+  // Value: the correct autocomplete token to suggest in the fix message
+  const AUTOCOMPLETE_SIGNALS: Array<{ pattern: RegExp; token: string; label: string }> = [
+    { pattern: /\bemail\b/, token: 'email', label: 'email address' },
+    { pattern: /\b(phone|tel|telephone)\b/, token: 'tel', label: 'phone number' },
+    { pattern: /\b(first.?name|given.?name|forename)\b/, token: 'given-name', label: 'first name' },
+    { pattern: /\b(last.?name|surname|family.?name)\b/, token: 'family-name', label: 'last name' },
+    { pattern: /\bfull.?name\b/, token: 'name', label: 'full name' },
+    {
+      pattern: /\b(street|address.?(line)?1?|addr)\b/,
+      token: 'street-address',
+      label: 'street address',
+    },
+    { pattern: /\b(city|town|locality)\b/, token: 'address-level2', label: 'city' },
+    { pattern: /\b(postcode|postal.?code|zip)\b/, token: 'postal-code', label: 'postal code' },
+    { pattern: /\bcountry\b/, token: 'country', label: 'country' },
+    {
+      pattern: /\b(credit.?card|card.?number|cc.?num)\b/,
+      token: 'cc-number',
+      label: 'credit card number',
+    },
+    { pattern: /\b(card.?(exp|expiry|expiration))\b/, token: 'cc-exp', label: 'card expiry' },
+    { pattern: /\b(cvv|cvc|security.?code)\b/, token: 'cc-csc', label: 'card security code' },
+    { pattern: /\b(birthday|date.?of.?birth|dob)\b/, token: 'bday', label: 'date of birth' },
+    { pattern: /\busername\b/, token: 'username', label: 'username' },
+    {
+      pattern: /\b(new.?password|create.?password)\b/,
+      token: 'new-password',
+      label: 'new password',
+    },
+    {
+      pattern: /\b(current.?password|existing.?password|sign.?in.?password)\b/,
+      token: 'current-password',
+      label: 'current password',
+    },
+  ];
+
+  // Inputs that should never be flagged
+  const SKIP_TYPES = new Set([
+    'hidden',
+    'submit',
+    'button',
+    'reset',
+    'image',
+    'checkbox',
+    'radio',
+    'range',
+    'color',
+    'file',
+  ]);
+  // Known OTP/MFA patterns — never flag these
+  const OTP_PATTERN = /\b(otp|one.?time|mfa|2fa|verification.?code|auth.?code|passcode)\b/;
+
+  const inputs = document.querySelectorAll('input, textarea');
+  const missed: Array<{ selector: string; html: string; fix: string }> = [];
+
+  inputs.forEach((el) => {
+    try {
+      const input = el as HTMLInputElement;
+
+      // Skip disallowed types
+      const type = (input.type || 'text').toLowerCase();
+      if (SKIP_TYPES.has(type)) return;
+
+      // Skip if autocomplete is already set to a non-off value
+      const existing = (input.getAttribute('autocomplete') || '').toLowerCase().trim();
+      if (existing && existing !== 'off' && existing !== 'on') return;
+
+      // Skip if inside a data-a11y overlay
+      if (input.closest('[data-a11y-simulator], [data-a11y-overlay]')) return;
+
+      // Skip search inputs
+      const role = (input.getAttribute('role') || '').toLowerCase();
+      if (role === 'searchbox' || type === 'search') return;
+
+      // Build signal string from multiple attributes
+      const signal = [
+        type,
+        input.placeholder || '',
+        input.getAttribute('aria-label') || '',
+        input.name || '',
+        input.id || '',
+        // Look for associated label text
+        (() => {
+          if (input.id) {
+            return document.querySelector(`label[for="${input.id}"]`)?.textContent?.trim() || '';
+          }
+          return input.closest('label')?.textContent?.trim() || '';
+        })(),
+      ]
+        .join(' ')
+        .toLowerCase();
+
+      // Skip OTP/verification inputs
+      if (OTP_PATTERN.test(signal)) return;
+
+      // Find matching signal
+      const match = AUTOCOMPLETE_SIGNALS.find(({ pattern }) => pattern.test(signal));
+      if (!match) return;
+
+      // Skip inputs inside payment iframes (different origin) — can't access
+      try {
+        document.querySelector('body');
+      } catch {
+        return;
+      }
+
+      const id = input.id;
+      const selector = id
+        ? `input#${id}`
+        : `input[name="${input.name || input.placeholder || 'field'}"]`;
+
+      missed.push({
+        selector,
+        html: input.outerHTML.slice(0, 120),
+        fix: `Add autocomplete="${match.token}" to this ${match.label} input. This helps users with cognitive disabilities and enables browser autofill for ${match.label}.`,
+      });
+    } catch {
+      /* skip */
+    }
+  });
+
+  if (missed.length === 0) return null;
+
+  return buildSyntheticViolation({
+    id: 'autocomplete-missing',
+    impact: 'serious',
+    wcagCriterion: 'wcag135',
+    wcagLevel: 'wcag21aa',
+    description: 'Inputs that collect personal data must have a correct autocomplete attribute',
+    help: 'Input is missing autocomplete attribute for personal data field',
+    helpUrl: 'https://www.w3.org/WAI/WCAG21/Understanding/identify-input-purpose.html',
+    nodes: missed,
+  });
+}
+
+export function detectSkipLinkFunctional(): ReturnType<typeof buildSyntheticViolation> | null {
+  const missed: Array<{ selector: string; html: string; fix: string }> = [];
+
+  try {
+    // Find the first focusable element on the page
+    const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const firstFocusable = document.querySelector(FOCUSABLE) as HTMLAnchorElement | null;
+
+    // Case 1: No skip link exists at all (first focusable is not a skip link)
+    if (!firstFocusable) return null;
+
+    const href = firstFocusable.getAttribute('href') || '';
+    const isSkipLink = href.startsWith('#') && href.length > 1;
+
+    if (!isSkipLink) {
+      // Case 1: No skip link — point to the first nav or header so the user
+      // can see where to add the skip link, not the entire body
+      const landmarkTarget = document.querySelector(
+        'nav, header, [role="navigation"], [role="banner"]'
+      );
+
+      const targetSelector = landmarkTarget
+        ? (() => {
+            const el = landmarkTarget as HTMLElement;
+            const tag = el.tagName.toLowerCase();
+            const id = el.id;
+            const cls = el.classList[0] ?? '';
+            return id ? `${tag}#${id}` : cls ? `${tag}.${cls}` : tag;
+          })()
+        : 'html';
+
+      missed.push({
+        selector: targetSelector,
+        html: landmarkTarget ? (landmarkTarget as HTMLElement).outerHTML.slice(0, 80) : '<html>',
+        fix: 'Add a skip navigation link as the first focusable element on the page, before this navigation. Example: <a href="#main-content" class="skip-link">Skip to main content</a>. The target element must have id="main-content" and tabindex="-1".',
+      });
+      // Return early — no need to check target validity
+      return buildSyntheticViolation({
+        id: 'skip-link-functional',
+        impact: 'moderate',
+        wcagCriterion: 'wcag241',
+        wcagLevel: 'wcag2a',
+        description: 'Page must have a skip navigation link as the first focusable element',
+        help: 'Skip navigation link is missing',
+        helpUrl: 'https://www.w3.org/WAI/WCAG21/Techniques/general/G1',
+        nodes: missed,
+      });
+    }
+
+    // Case 2: Skip link exists — check whether the target is valid and focusable
+    const targetId = href.slice(1); // remove leading #
+    const targetEl = document.getElementById(targetId);
+
+    if (!targetEl) {
+      missed.push({
+        selector: `a[href="${href}"]`,
+        html: firstFocusable.outerHTML.slice(0, 120),
+        fix: `The skip link points to "#${targetId}" but no element with that id exists. Add id="${targetId}" to your main content container.`,
+      });
+    } else {
+      // Check the target can receive programmatic focus
+      const tabindex = targetEl.getAttribute('tabindex');
+      const nativelyFocusable = ['a', 'button', 'input', 'select', 'textarea'].includes(
+        targetEl.tagName.toLowerCase()
+      );
+      const canReceiveFocus = nativelyFocusable || (tabindex !== null && parseInt(tabindex) >= -1);
+
+      if (!canReceiveFocus) {
+        missed.push({
+          selector: `#${targetId}`,
+          html: targetEl.outerHTML.slice(0, 120),
+          fix: `The skip link target "#${targetId}" cannot receive programmatic focus. Add tabindex="-1" to the element so focus moves to it when the skip link is activated.`,
+        });
+      }
+    }
+  } catch {
+    return null;
+  }
+
+  if (missed.length === 0) return null;
+
+  return buildSyntheticViolation({
+    id: 'skip-link-functional',
+    impact: 'moderate',
+    wcagCriterion: 'wcag241',
+    wcagLevel: 'wcag2a',
+    description: 'Skip navigation link must exist and point to a focusable target',
+    help: 'Skip link target is missing or cannot receive focus',
+    helpUrl: 'https://www.w3.org/WAI/WCAG21/Techniques/general/G1',
+    nodes: missed,
+  });
+}
+
+export function detectHeadingHierarchySkip(): ReturnType<typeof buildSyntheticViolation> | null {
+  const headings = Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6'))
+    .filter((el) => {
+      // Skip hidden headings
+      try {
+        const style = window.getComputedStyle(el);
+        return style.display !== 'none' && style.visibility !== 'hidden';
+      } catch {
+        return true;
+      }
+    })
+    .filter((el) => !el.closest('[data-a11y-simulator], [data-a11y-overlay], #a11y-sr-root'));
+
+  if (headings.length < 2) return null;
+
+  const missed: Array<{ selector: string; html: string; fix: string }> = [];
+  const seen = new Set<string>();
+
+  let previousLevel = 0;
+
+  headings.forEach((heading) => {
+    try {
+      const level = parseInt(heading.tagName[1]!, 10);
+
+      if (previousLevel > 0) {
+        const jump = level - previousLevel;
+
+        // Only flag forward skips (h1→h3, h2→h4) — axe already catches backward
+        // jump > 1 means skipped at least one level
+        if (jump > 1) {
+          const id = (heading as HTMLElement).id;
+          const tagName = heading.tagName.toLowerCase();
+          const cls =
+            heading.className && typeof heading.className === 'string' && heading.className.trim()
+              ? `.${heading.className.trim().split(' ')[0]}`
+              : '';
+          const selector = id ? `${tagName}#${id}` : cls ? `${tagName}${cls}` : tagName;
+
+          // De-duplicate same selector
+          if (!seen.has(selector)) {
+            seen.add(selector);
+            missed.push({
+              selector,
+              html: heading.outerHTML.slice(0, 120),
+              fix: `Heading jumps from h${previousLevel} to h${level} — skips h${previousLevel + 1}. Use h${previousLevel + 1} here, or restructure the document outline so heading levels increase by one at a time.`,
+            });
+          }
+        }
+      }
+
+      previousLevel = level;
+    } catch {
+      /* skip */
+    }
+  });
+
+  if (missed.length === 0) return null;
+
+  return buildSyntheticViolation({
+    id: 'heading-hierarchy-skip',
+    impact: 'moderate',
+    wcagCriterion: 'wcag131',
+    wcagLevel: 'wcag2a',
+    description: 'Heading levels must not skip — each level must increase by one',
+    help: 'Heading level skips break document structure for screen reader users',
+    helpUrl: 'https://www.w3.org/WAI/tutorials/page-structure/headings/',
+    nodes: missed,
+  });
+}
+
+export function detectAriaLabelMismatch(): ReturnType<typeof buildSyntheticViolation> | null {
+  // Only interactive elements where voice control matters
+  const candidates = document.querySelectorAll(
+    'button[aria-label], a[aria-label], [role="button"][aria-label], [role="link"][aria-label], input[aria-label]'
+  );
+
+  const missed: Array<{ selector: string; html: string; fix: string }> = [];
+  const seen = new Set<string>();
+
+  candidates.forEach((el) => {
+    try {
+      if (el.closest('[data-a11y-simulator], [data-a11y-overlay]')) return;
+      if (el.getAttribute('aria-hidden') === 'true') return;
+
+      const ariaLabel = (el.getAttribute('aria-label') || '').trim();
+      if (!ariaLabel) return;
+
+      // Get visible text — clone and strip child aria-hidden elements
+      const clone = el.cloneNode(true) as Element;
+      clone.querySelectorAll('[aria-hidden="true"]').forEach((h) => h.remove());
+      const visibleText = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+
+      // No visible text — this is fine (icon-only button with aria-label)
+      if (!visibleText) return;
+
+      // Pass if aria-label contains the visible text as a substring (case-insensitive)
+      // This covers patterns like visible "Search" + aria-label "Search products"
+      const ariaLower = ariaLabel.toLowerCase();
+      const visLower = visibleText.toLowerCase();
+      if (ariaLower.includes(visLower) || visLower.includes(ariaLower)) return;
+
+      // Guard: ignore very short visible text (single chars, icons that leaked through)
+      if (visibleText.length < 3) return;
+
+      const tag = el.tagName.toLowerCase();
+      const id = (el as HTMLElement).id;
+      const cls = el.classList[0] ?? '';
+      const selector = id ? `${tag}#${id}` : cls ? `${tag}.${cls}` : tag;
+      if (seen.has(selector)) return;
+      seen.add(selector);
+
+      missed.push({
+        selector,
+        html: el.outerHTML.slice(0, 120),
+        fix: `Visible text is "${visibleText}" but aria-label is "${ariaLabel}". The aria-label must contain the visible text so voice control users can activate this element by speaking what they see. Change aria-label to include "${visibleText}".`,
+      });
+    } catch {
+      /* skip */
+    }
+  });
+
+  if (missed.length === 0) return null;
+
+  return buildSyntheticViolation({
+    id: 'aria-label-matches-visible-text',
+    impact: 'serious',
+    wcagCriterion: 'wcag253',
+    wcagLevel: 'wcag21aa',
+    description: 'aria-label must contain the visible text of the element',
+    help: 'aria-label overrides visible text and breaks voice control activation',
+    helpUrl: 'https://www.w3.org/WAI/WCAG21/Understanding/label-in-name.html',
+    nodes: missed,
+  });
+}
+
+export function detectGenericLinkText(): ReturnType<typeof buildSyntheticViolation> | null {
+  // Exact-match blocklist only — no partial matching to avoid false positives
+  const GENERIC_PHRASES = new Set([
+    'click here',
+    'click',
+    'here',
+    'read more',
+    'more',
+    'learn more',
+    'more info',
+    'more information',
+    'details',
+    'link',
+    'this link',
+    'continue',
+    'go',
+    'view',
+    'see more',
+    'find out more',
+    'press here',
+    'tap here',
+    'this page',
+  ]);
+
+  const links = document.querySelectorAll('a[href]');
+  const missed: Array<{ selector: string; html: string; fix: string }> = [];
+  const seen = new Set<string>();
+
+  links.forEach((link, i) => {
+    try {
+      if (link.closest('[data-a11y-simulator], [data-a11y-overlay]')) return;
+      if (link.getAttribute('aria-hidden') === 'true') return;
+
+      // Build accessible name — prefer aria-label/aria-labelledby over text
+      const ariaLabel = (link.getAttribute('aria-label') || '').trim();
+      if (ariaLabel) {
+        // If aria-label is set and is non-generic, this link is fine
+        if (!GENERIC_PHRASES.has(ariaLabel.toLowerCase())) return;
+      }
+
+      const ariaLabelledBy = link.getAttribute('aria-labelledby') || '';
+      if (ariaLabelledBy) {
+        const labelText = document.getElementById(ariaLabelledBy)?.textContent?.trim() || '';
+        if (labelText && !GENERIC_PHRASES.has(labelText.toLowerCase())) return;
+      }
+
+      // Title attribute can also provide context
+      const title = (link.getAttribute('title') || '').trim();
+      if (title && !GENERIC_PHRASES.has(title.toLowerCase())) return;
+
+      // Get visible text
+      const clone = link.cloneNode(true) as Element;
+      clone.querySelectorAll('[aria-hidden="true"], svg, img').forEach((el) => el.remove());
+      const visibleText = (clone.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+      // Only flag exact matches against our blocklist
+      if (!GENERIC_PHRASES.has(visibleText)) return;
+
+      // Guard: skip if the link has a meaningful image alt
+      const imgs = link.querySelectorAll('img[alt]');
+      for (const img of imgs) {
+        const alt = img.getAttribute('alt')?.trim() || '';
+        if (alt && !GENERIC_PHRASES.has(alt.toLowerCase())) return;
+      }
+
+      const id = (link as HTMLElement).id;
+      const selector = id ? `a#${id}` : `a:nth-of-type(${i + 1})`;
+      if (seen.has(selector)) return;
+      seen.add(selector);
+
+      missed.push({
+        selector,
+        html: link.outerHTML.slice(0, 120),
+        fix: `Link text "${visibleText}" is generic and does not describe the destination. Replace with descriptive text (e.g. "Read more about Mars travel packages") or add aria-label with a descriptive accessible name.`,
+      });
+    } catch {
+      /* skip */
+    }
+  });
+
+  if (missed.length === 0) return null;
+
+  return buildSyntheticViolation({
+    id: 'link-text-generic',
+    impact: 'serious',
+    wcagCriterion: 'wcag244',
+    wcagLevel: 'wcag2a',
+    description: 'Link text must describe the destination or purpose of the link',
+    help: 'Link has generic text that provides no context out of page order',
+    helpUrl: 'https://www.w3.org/WAI/WCAG21/Understanding/link-purpose-in-context.html',
+    nodes: missed,
+  });
+}
+
+export function detectFocusOrderMismatch(): ReturnType<typeof buildSyntheticViolation> | null {
+  const FOCUSABLE =
+    'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), ' +
+    'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+  const elements = Array.from(document.querySelectorAll(FOCUSABLE)).filter((el) => {
+    try {
+      if (el.closest('[data-a11y-simulator], [data-a11y-overlay]')) return false;
+      const style = window.getComputedStyle(el);
+      return style.display !== 'none' && style.visibility !== 'hidden';
+    } catch {
+      return false;
+    }
+  });
+
+  if (elements.length < 3) return null;
+
+  // Cap at 100 elements to avoid main-thread blocking on huge pages
+  const capped = elements.slice(0, 100);
+
+  // Build [ { el, domIndex, visualTop } ] pairs
+  interface FocusEl {
+    el: Element;
+    domIndex: number;
+    visualTop: number;
+  }
+  const focusEls: FocusEl[] = [];
+
+  capped.forEach((el, domIndex) => {
+    try {
+      const rect = el.getBoundingClientRect();
+      // Skip off-screen elements
+      if (rect.width === 0 && rect.height === 0) return;
+      focusEls.push({ el, domIndex, visualTop: rect.top + window.scrollY });
+    } catch {
+      /* skip */
+    }
+  });
+
+  const missed: Array<{ selector: string; html: string; fix: string }> = [];
+  const seen = new Set<string>();
+
+  // Compare each adjacent pair in DOM order vs visual order
+  // Only flag when visual top differs by > 50px AND the DOM neighbour
+  // appears visually AFTER the next DOM neighbour (clear reversal)
+  for (let i = 0; i < focusEls.length - 1; i++) {
+    const current = focusEls[i]!;
+    const next = focusEls[i + 1]!;
+
+    const domOrderCorrect = current.domIndex < next.domIndex;
+    const visualOrderCorrect = current.visualTop <= next.visualTop + 50; // 50px tolerance
+
+    // Flag only clear reversals: DOM says A then B, but visual says B is above A by >50px
+    if (domOrderCorrect && !visualOrderCorrect) {
+      try {
+        const el = current.el as HTMLElement;
+        const tag = el.tagName.toLowerCase();
+        const id = el.id;
+        const cls = el.classList[0] ?? '';
+        const selector = id ? `${tag}#${id}` : cls ? `${tag}.${cls}` : tag;
+        if (seen.has(selector)) continue;
+        seen.add(selector);
+
+        missed.push({
+          selector,
+          html: el.outerHTML.slice(0, 120),
+          fix: `This element appears after "${(next.el as HTMLElement).outerHTML.slice(0, 60)}" in DOM order but before it visually (by ${Math.round(next.visualTop - current.visualTop)}px). Keyboard focus will jump upward unexpectedly. Reorder the DOM to match visual layout, or use CSS order property on a flex container rather than DOM reordering.`,
+        });
+
+        // Limit to 5 mismatches per page to avoid flooding the report
+        if (missed.length >= 5) break;
+      } catch {
+        /* skip */
+      }
+    }
+  }
+
+  if (missed.length === 0) return null;
+
+  return buildSyntheticViolation({
+    id: 'focus-order-dom-visual-mismatch',
+    impact: 'serious',
+    wcagCriterion: 'wcag132',
+    wcagLevel: 'wcag2a',
+    description: 'DOM order must match visual order so keyboard focus sequence is predictable',
+    help: 'Focus order does not match visual reading order',
+    helpUrl: 'https://www.w3.org/WAI/WCAG21/Understanding/meaningful-sequence.html',
+    nodes: missed,
+  });
+}
+
 function overrideLandmarkSeverities(violations: Result[]): void {
   const LANDMARK_IDS = new Set([
     'landmark-unique',
@@ -897,12 +1477,13 @@ function overrideLandmarkSeverities(violations: Result[]): void {
   ]);
 
   violations.forEach((v) => {
-    if (LANDMARK_IDS.has(v.id)) {
-      (v as { impact?: string }).impact = 'serious';
-      if (!v.tags) v.tags = [];
-      if (!v.tags.includes('wcag2a')) v.tags.push('wcag2a');
-      if (!v.tags.includes('wcag131')) v.tags.push('wcag131');
-    }
+    if (!LANDMARK_IDS.has(v.id)) return;
+    (v as { impact?: string }).impact = 'serious';
+    if (!v.tags) v.tags = [];
+    // Remove best-practice so exports are clean
+    v.tags = v.tags.filter((t) => t !== 'best-practice');
+    if (!v.tags.includes('wcag2a')) v.tags.push('wcag2a');
+    if (!v.tags.includes('wcag131')) v.tags.push('wcag131');
   });
 }
 
@@ -1011,6 +1592,24 @@ const _doScan = async (passedTabId?: number): Promise<Result[]> => {
     const tableHeadersViolation = detectTableHeadersExists();
     if (tableHeadersViolation) enriched.push(tableHeadersViolation);
 
+    const autocompleteViolation = detectMissingAutocomplete();
+    if (autocompleteViolation) enriched.push(autocompleteViolation);
+
+    const skipLinkViolation = detectSkipLinkFunctional();
+    if (skipLinkViolation) enriched.push(skipLinkViolation);
+
+    const headingHierarchyViolation = detectHeadingHierarchySkip();
+    if (headingHierarchyViolation) enriched.push(headingHierarchyViolation);
+
+    const ariaLabelMismatchViolation = detectAriaLabelMismatch();
+    if (ariaLabelMismatchViolation) enriched.push(ariaLabelMismatchViolation);
+
+    const genericLinkViolation = detectGenericLinkText();
+    if (genericLinkViolation) enriched.push(genericLinkViolation);
+
+    const focusOrderViolation = detectFocusOrderMismatch();
+    if (focusOrderViolation) enriched.push(focusOrderViolation);
+
     overrideLandmarkSeverities(enriched);
 
     const needsReviewList: Result[] = response?.needsReview ? [...response.needsReview] : [];
@@ -1082,6 +1681,7 @@ const _doScan = async (passedTabId?: number): Promise<Result[]> => {
       try {
         await chrome.storage.local.set({
           [`violations_${targetTabId}`]: enriched,
+          [`needs_review_${targetTabId}`]: needsReviewList,
           [`needsReview_${targetTabId}`]: needsReviewList,
         });
         console.debug(

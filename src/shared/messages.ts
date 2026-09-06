@@ -1,3 +1,4 @@
+import type { Result } from 'axe-core';
 import type { CrawlPageResult, CrawlSummary } from './crawl';
 
 export enum MessageType {
@@ -47,6 +48,14 @@ export interface ViolationCountPayload {
 
 export interface RequestAxeScanPayload {
   tabId?: number;
+}
+
+export interface ScanResultPayload {
+  violations: Result[];
+  needsReview: Result[];
+  tabId: number;
+  url: string;
+  scannedAt: number;
 }
 
 export interface ToggleAxePayload {

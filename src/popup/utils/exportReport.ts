@@ -80,17 +80,31 @@ const SEVERITY_ORDER: Record<string, number> = {
   minor: 3,
 };
 
-export const exportAsJSON = async (violations?: Result[] | null): Promise<void> => {
+export const exportAsJSON = async (
+  violations?: Result[] | null,
+  needsReview?: Result[] | null
+): Promise<void> => {
   let dataToExport = violations;
+  let needsReviewData = needsReview;
   let activeTabUrl = '';
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab) {
       activeTabUrl = tab.url || '';
-      if (!dataToExport && tab.id) {
-        const key = `violations_${tab.id}`;
-        const res = await chrome.storage.local.get(key);
-        dataToExport = ((res as Record<string, any>)[key] as Result[]) || [];
+      if (tab.id) {
+        if (!dataToExport) {
+          const key = `violations_${tab.id}`;
+          const res = await chrome.storage.local.get(key);
+          dataToExport = ((res as Record<string, any>)[key] as Result[]) || [];
+        }
+        if (!needsReviewData) {
+          const nrKey = `needs_review_${tab.id}`;
+          const nrRes = await chrome.storage.local.get([nrKey, `needsReview_${tab.id}`]);
+          needsReviewData =
+            ((nrRes as Record<string, any>)[nrKey] as Result[]) ||
+            ((nrRes as Record<string, any>)[`needsReview_${tab.id}`] as Result[]) ||
+            [];
+        }
       }
     }
   } catch (error) {
@@ -99,6 +113,9 @@ export const exportAsJSON = async (violations?: Result[] | null): Promise<void> 
 
   if (!dataToExport) {
     dataToExport = [];
+  }
+  if (!needsReviewData) {
+    needsReviewData = [];
   }
 
   const enrichedViolations = dataToExport.map((v) => {
@@ -142,6 +159,37 @@ export const exportAsJSON = async (violations?: Result[] | null): Promise<void> 
     return countB - countA;
   });
 
+  const enrichedNeedsReview = needsReviewData.map((v) => {
+    const enrichedNodes = (v.nodes || []).map((node) => {
+      const ccData = extractContrastData(node, v.id || '');
+      const rawCcData = node.any?.find((c) => c.id === 'color-contrast')?.data;
+      const enrichedMeta = node as unknown as EnrichedAxeNode;
+      return {
+        ...node,
+        outerHTML: node.html,
+        failureSummary: node.failureSummary,
+        contrastRatio: ccData?.contrastRatio ?? undefined,
+        fgColor: ccData?.fgColor ?? undefined,
+        bgColor: ccData?.bgColor ?? undefined,
+        fontSize: rawCcData?.fontSize,
+        fontWeight: rawCcData?.fontWeight,
+        ...(enrichedMeta.componentName
+          ? {
+              component: enrichedMeta.componentName,
+              framework: enrichedMeta.componentFramework,
+            }
+          : {}),
+      };
+    });
+
+    return {
+      ...v,
+      wcagLevel: getWcagLevel(v.tags),
+      reviewReason: 'Background colour or context cannot be determined automatically',
+      nodes: enrichedNodes,
+    };
+  });
+
   // construct axeResults metadata structure
   const axeResults = {
     testEngine: {
@@ -172,6 +220,7 @@ export const exportAsJSON = async (violations?: Result[] | null): Promise<void> 
     score: { value: score, grade, label },
     summary,
     violations: sortedViolations,
+    needsReview: enrichedNeedsReview,
   };
 
   const content = JSON.stringify(jsonWrapper, null, 2);
@@ -179,23 +228,38 @@ export const exportAsJSON = async (violations?: Result[] | null): Promise<void> 
   triggerDownload(content, filename, 'application/json;charset=utf-8;');
 };
 
-export const exportAsCSV = async (violations?: Result[] | null): Promise<void> => {
+export const exportAsCSV = async (
+  violations?: Result[] | null,
+  needsReview?: Result[] | null
+): Promise<void> => {
   let dataToExport = violations;
-  if (!dataToExport) {
-    try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (tab?.id) {
+  let needsReviewData = needsReview;
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab?.id) {
+      if (!dataToExport) {
         const key = `violations_${tab.id}`;
         const res = await chrome.storage.local.get(key);
         dataToExport = ((res as Record<string, any>)[key] as Result[]) || [];
       }
-    } catch (error) {
-      console.error('Failed to read violations from storage for CSV export:', error);
+      if (!needsReviewData) {
+        const nrKey = `needs_review_${tab.id}`;
+        const nrRes = await chrome.storage.local.get([nrKey, `needsReview_${tab.id}`]);
+        needsReviewData =
+          ((nrRes as Record<string, any>)[nrKey] as Result[]) ||
+          ((nrRes as Record<string, any>)[`needsReview_${tab.id}`] as Result[]) ||
+          [];
+      }
     }
+  } catch (error) {
+    console.error('Failed to read violations from storage for CSV export:', error);
   }
 
   if (!dataToExport) {
     dataToExport = [];
+  }
+  if (!needsReviewData) {
+    needsReviewData = [];
   }
 
   const { wcag } = splitViolations(dataToExport);
@@ -288,6 +352,76 @@ export const exportAsCSV = async (violations?: Result[] | null): Promise<void> =
       ]);
     }
   });
+
+  if (needsReviewData.length > 0) {
+    rows.push([]);
+    rows.push(['--- NEEDS REVIEW (manual verification required) ---']);
+    rows.push(headers);
+
+    needsReviewData.forEach((v) => {
+      const id = v.id || '';
+      const impact = v.impact || '';
+      const wcagLevel = getWcagLevel(v.tags);
+      const description = v.description || '';
+      const helpUrl = v.helpUrl || '';
+      const tags = (v.tags || []).join('; ');
+
+      if (v.nodes && v.nodes.length > 0) {
+        v.nodes.forEach((node) => {
+          const selector = Array.isArray(node.target)
+            ? node.target.join(' ')
+            : String(node.target || '');
+          const failureSummary = node.failureSummary || '';
+          const outerHTML = node.html || '';
+          const enrichedMeta = node as unknown as EnrichedAxeNode;
+          const componentName = enrichedMeta.componentName ?? '';
+          const framework = enrichedMeta.componentFramework ?? '';
+
+          const ccData = extractContrastData(node, id);
+          const contrastRatio =
+            ccData?.contrastRatio !== null && ccData?.contrastRatio !== undefined
+              ? String(ccData.contrastRatio)
+              : '';
+          const fgColor = ccData?.fgColor || '';
+          const bgColor = ccData?.bgColor || '';
+
+          rows.push([
+            id,
+            impact,
+            wcagLevel,
+            description,
+            selector,
+            componentName,
+            framework,
+            failureSummary,
+            outerHTML,
+            contrastRatio,
+            fgColor,
+            bgColor,
+            helpUrl,
+            tags,
+          ]);
+        });
+      } else {
+        rows.push([
+          id,
+          impact,
+          wcagLevel,
+          description,
+          '',
+          '',
+          '',
+          '',
+          '',
+          '',
+          '',
+          '',
+          helpUrl,
+          tags,
+        ]);
+      }
+    });
+  }
 
   //summary block
   let activeTabUrl = '';
@@ -394,54 +528,10 @@ interface CompactReport {
     grade: string;
   };
   violations: CompactViolation[];
+  needs_review: CompactViolation[];
 }
 
-export const exportAsCompact = async (
-  violations?: Result[] | null,
-  metadata?: { url?: string; at?: string; axe?: string } | null
-): Promise<void> => {
-  let dataToExport = violations;
-  let activeTabUrl = '';
-  try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tab) {
-      activeTabUrl = tab.url || '';
-      if (!dataToExport && tab.id) {
-        const key = `violations_${tab.id}`;
-        const res = await chrome.storage.local.get(key);
-        dataToExport = ((res as Record<string, any>)[key] as Result[]) || [];
-      }
-    }
-  } catch (error) {
-    console.error('Failed to query tab or read violations for compact export:', error);
-  }
-
-  if (!dataToExport) {
-    dataToExport = [];
-  }
-
-  // derive metadata fields
-  const url = metadata?.url || activeTabUrl || window.location.href;
-  const rawTimestamp = metadata?.at || (metadata as any)?.timestamp || new Date().toISOString();
-  const at = rawTimestamp.slice(0, 16).replace('T', ' ');
-  const axeVersion = metadata?.axe || (metadata as any)?.axeVersion || axe.version || 'unknown';
-
-  const { wcag, bp: bestPractice } = splitViolations(dataToExport);
-  const counts = countsFromViolations(wcag);
-  const { score, grade } = computeScore(counts);
-
-  const summary = {
-    rules_failed: dataToExport.length, // total including BP
-    critical: wcag.filter((v) => v.impact === 'critical').length,
-    serious: wcag.filter((v) => v.impact === 'serious').length,
-    moderate: wcag.filter((v) => v.impact === 'moderate').length,
-    minor: wcag.filter((v) => v.impact === 'minor').length,
-    best_practice: bestPractice.length,
-    total_nodes: dataToExport.reduce((n, v) => n + (v.nodes?.length ?? 0), 0),
-    score,
-    grade,
-  };
-
+const buildCompactViolations = (data: Result[]): CompactViolation[] => {
   const deriveWcag = (tags?: string[]): string => {
     if (!tags) return '';
     const matchTag = tags.find((t) => /^wcag\d+$/.test(t));
@@ -453,8 +543,7 @@ export const exportAsCompact = async (
     return digits.split('').join('.');
   };
 
-  // sort raw violations using the same priority logic (severity and node count)
-  const sortedRawViolations = [...dataToExport].sort((a, b) => {
+  const sortedRaw = [...data].sort((a, b) => {
     const sevA = SEVERITY_ORDER[a.impact ?? ''] ?? 4;
     const sevB = SEVERITY_ORDER[b.impact ?? ''] ?? 4;
     if (sevA !== sevB) {
@@ -465,7 +554,7 @@ export const exportAsCompact = async (
     return countB - countA;
   });
 
-  const compactViolations: CompactViolation[] = sortedRawViolations.map((v) => {
+  return sortedRaw.map((v) => {
     const wcag = deriveWcag(v.tags);
     const level = getWcagLevel(v.tags);
     const ref = v.helpUrl ? (v.helpUrl.split('?')[0] ?? '') : '';
@@ -570,6 +659,71 @@ export const exportAsCompact = async (
       nodes: finalNodes,
     };
   });
+};
+
+export const exportAsCompact = async (
+  violations?: Result[] | null,
+  metadata?: { url?: string; at?: string; axe?: string } | null,
+  needsReview?: Result[] | null
+): Promise<void> => {
+  let dataToExport = violations;
+  let needsReviewData = needsReview;
+  let activeTabUrl = '';
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab) {
+      activeTabUrl = tab.url || '';
+      if (tab.id) {
+        if (!dataToExport) {
+          const key = `violations_${tab.id}`;
+          const res = await chrome.storage.local.get(key);
+          dataToExport = ((res as Record<string, any>)[key] as Result[]) || [];
+        }
+        if (!needsReviewData) {
+          const nrKey = `needs_review_${tab.id}`;
+          const nrRes = await chrome.storage.local.get([nrKey, `needsReview_${tab.id}`]);
+          needsReviewData =
+            ((nrRes as Record<string, any>)[nrKey] as Result[]) ||
+            ((nrRes as Record<string, any>)[`needsReview_${tab.id}`] as Result[]) ||
+            [];
+        }
+      }
+    }
+  } catch (error) {
+    console.error('Failed to query tab or read violations for compact export:', error);
+  }
+
+  if (!dataToExport) {
+    dataToExport = [];
+  }
+  if (!needsReviewData) {
+    needsReviewData = [];
+  }
+
+  // derive metadata fields
+  const url = metadata?.url || activeTabUrl || window.location.href;
+  const rawTimestamp = metadata?.at || (metadata as any)?.timestamp || new Date().toISOString();
+  const at = rawTimestamp.slice(0, 16).replace('T', ' ');
+  const axeVersion = metadata?.axe || (metadata as any)?.axeVersion || axe.version || 'unknown';
+
+  const { wcag, bp: bestPractice } = splitViolations(dataToExport);
+  const counts = countsFromViolations(wcag);
+  const { score, grade } = computeScore(counts);
+
+  const summary = {
+    rules_failed: dataToExport.length, // total including BP
+    critical: wcag.filter((v) => v.impact === 'critical').length,
+    serious: wcag.filter((v) => v.impact === 'serious').length,
+    moderate: wcag.filter((v) => v.impact === 'moderate').length,
+    minor: wcag.filter((v) => v.impact === 'minor').length,
+    best_practice: bestPractice.length,
+    total_nodes: dataToExport.reduce((n, v) => n + (v.nodes?.length ?? 0), 0),
+    score,
+    grade,
+  };
+
+  const compactViolations = buildCompactViolations(dataToExport);
+  const compactNeedsReview = buildCompactViolations(needsReviewData);
 
   const jsonWrapper: CompactReport = {
     url,
@@ -578,6 +732,7 @@ export const exportAsCompact = async (
     axe: axeVersion,
     summary,
     violations: compactViolations,
+    needs_review: compactNeedsReview,
   };
 
   let hostname = 'unknown';
@@ -647,7 +802,12 @@ const getWcagCriterionStr = (tags?: string[]): string => {
   return formatted;
 };
 
-export function exportAsMarkdown(violations: Violation[], pageUrl: string, scanTime: Date): string {
+export function exportAsMarkdown(
+  violations: Violation[],
+  pageUrl: string,
+  scanTime: Date,
+  needsReview: Violation[] = []
+): string {
   const escapeHtmlInText = (text: string): string => text.replace(/</g, '\\<').replace(/>/g, '\\>');
 
   const months = [
@@ -751,6 +911,32 @@ export function exportAsMarkdown(violations: Violation[], pageUrl: string, scanT
   if (moderate.length > 0) md += renderTable('Moderate', moderate);
   if (minor.length > 0) md += renderTable('Minor', minor);
   if (bestPractice.length > 0) md += renderTable('Best Practice', bestPractice);
+
+  if (needsReview && needsReview.length > 0) {
+    md += `\n### ⚠ Needs Review (${needsReview.length})\n\n`;
+    md += `> These items require manual verification — automated tools cannot determine contrast ratios for gradient, image, or layered backgrounds.\n\n`;
+    md += `| Rule | Description | Element | WCAG |\n`;
+    md += `|------|-------------|---------|------|\n`;
+    for (const v of needsReview) {
+      const ruleId = `\`${escapeHtmlInText(v.id)}\``;
+      const desc = escapeHtmlInText(v.description || '').replace(/\|/g, '\\|');
+      const firstNode = v.nodes && v.nodes[0];
+      let selectorStr = '';
+      if (firstNode) {
+        const rawSel = getSelectorText(firstNode.target);
+        let truncated = rawSel;
+        if (truncated.length > 60) {
+          truncated = truncated.slice(0, 60) + '…';
+        }
+        selectorStr = `\`${truncated.replace(/\|/g, '\\|')}\``;
+        if (v.nodes.length > 1) {
+          selectorStr += ` (+${v.nodes.length - 1} more)`;
+        }
+      }
+      const lastColVal = getWcagCriterionStr(v.tags);
+      md += `| ${ruleId} | ${desc} | ${selectorStr} | ${lastColVal} |\n`;
+    }
+  }
 
   md += `\n---\n`;
   md += `*Generated by [A11y Simulator](https://github.com/antaripdebgupta/a11y-simulator)*\n`;

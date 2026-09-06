@@ -215,6 +215,9 @@ export const SidePanel: React.FC = () => {
           response.violations.length > 0
         ) {
           setViolations(response.violations as Result[]);
+          if (response.needsReview && Array.isArray(response.needsReview)) {
+            setNeedsReview(response.needsReview as Result[]);
+          }
           setScanTime(new Date());
           setIsScanning(false);
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -263,10 +266,17 @@ export const SidePanel: React.FC = () => {
             const tabId = tab?.id;
             if (typeof tabId === 'number' && tabId > 0) {
               const key = `violations_${tabId}`;
+              const nrKey1 = `needs_review_${tabId}`;
+              const nrKey2 = `needsReview_${tabId}`;
               if (changes[key] && Array.isArray(changes[key].newValue)) {
                 setViolations(changes[key].newValue as Result[]);
                 setScanTime(new Date());
                 setIsScanning(false);
+              }
+              if (changes[nrKey1] && Array.isArray(changes[nrKey1].newValue)) {
+                setNeedsReview(changes[nrKey1].newValue as Result[]);
+              } else if (changes[nrKey2] && Array.isArray(changes[nrKey2].newValue)) {
+                setNeedsReview(changes[nrKey2].newValue as Result[]);
               }
             }
           })

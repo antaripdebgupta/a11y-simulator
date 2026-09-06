@@ -107,6 +107,7 @@ const RULE_TO_CRITERION: Readonly<Record<string, string>> = {
   'aria-hidden-body': '4.1.2',
   'aria-hidden-focus': '4.1.2',
   'aria-toggle-field-name': '4.1.2',
+  'aria-allowed-attr': '4.1.2',
   'aria-prohibited-attr': '4.1.2',
   'presentation-role-conflict': '4.1.2',
   'duplicate-id': '4.1.1',
@@ -127,8 +128,8 @@ const RULE_TO_CRITERION: Readonly<Record<string, string>> = {
   'scrollable-region-focusable': '2.1.1',
   bypass: '2.4.1',
   'skip-link': '2.4.1',
-  region: '2.4.1',
-  'landmark-one-main': '2.4.1',
+  region: '1.3.1',
+  'landmark-one-main': '1.3.1',
   'page-has-heading-one': '2.4.6',
   'document-title': '2.4.2',
   tabindex: '2.4.3',
@@ -166,34 +167,72 @@ const RULE_TO_CRITERION: Readonly<Record<string, string>> = {
   'color-contrast-unknown': '1.4.3',
   'table-headers-exists': '1.3.1',
   'target-size': '2.5.8',
+  'autocomplete-missing': '1.3.5',
+  'skip-link-functional': '2.4.1',
+  'heading-hierarchy-skip': '1.3.1',
+  'aria-label-matches-visible-text': '2.5.3',
+  'link-text-generic': '2.4.4',
+  'focus-order-dom-visual-mismatch': '1.3.2',
+};
+
+export interface RuleWcagInfo {
+  wcagVersion: '2.0' | '2.1' | '2.2';
+  criterion: string;
+  level: 'A' | 'AA' | 'AAA';
+  note?: string;
+}
+
+export const WCAG_RULE_MAP: Readonly<Record<string, RuleWcagInfo>> = {
+  tabindex: {
+    wcagVersion: '2.0',
+    criterion: '2.4.3',
+    level: 'A',
+  },
+  region: {
+    wcagVersion: '2.0',
+    criterion: '1.3.1',
+    level: 'A',
+  },
+  'landmark-one-main': {
+    wcagVersion: '2.0',
+    criterion: '1.3.1',
+    level: 'A',
+  },
+  'duplicate-id': {
+    wcagVersion: '2.0',
+    criterion: '4.1.1',
+    level: 'A',
+    note: 'WCAG 4.1.1 retired in WCAG 2.2 but duplicate IDs still cause AT failures',
+  },
+  'duplicate-id-active': {
+    wcagVersion: '2.0',
+    criterion: '4.1.1',
+    level: 'A',
+    note: 'WCAG 4.1.1 retired in WCAG 2.2 but duplicate active element IDs break keyboard navigation',
+  },
 };
 
 export function getCriterionForRule(ruleId: string): string | null {
   return RULE_TO_CRITERION[ruleId] ?? null;
 }
 
-export const BEST_PRACTICE_RULES = new Set([
-  'landmark-one-main',
-  'page-has-heading-one',
-  'region',
-  'skip-link',
-  'empty-heading',
-]);
+export const BEST_PRACTICE_RULES = new Set(['page-has-heading-one', 'skip-link', 'empty-heading']);
 
-export const WCAG_TAGGED_BEST_PRACTICE_IDS = new Set([
-  'aria-tree-depth',
+export const PROMOTE_TO_WCAG_IDS = new Set([
+  // These rules have best-practice axe tags but are confirmed WCAG violations.
+  // isBestPracticeViolation() returns false for all of these.
   'color-contrast-enhanced',
   'target-size',
-  'contrast-checker-manual',
   'css-animation-no-stop',
   'color-only-meaning',
-  'language-passages',
   'video-caption',
   'heading-order',
   'landmark-unique',
   'landmark-banner-is-top-level',
   'landmark-no-duplicate-banner',
 ]);
+
+export const WCAG_TAGGED_BEST_PRACTICE_IDS = PROMOTE_TO_WCAG_IDS;
 
 export function isBestPracticeViolation(violation: Result): boolean {
   const tags = violation.tags ?? [];
@@ -204,7 +243,7 @@ export function isBestPracticeViolation(violation: Result): boolean {
     return false; // Promote to WCAG
   }
 
-  if (WCAG_TAGGED_BEST_PRACTICE_IDS.has(violation.id)) {
+  if (PROMOTE_TO_WCAG_IDS.has(violation.id)) {
     return false;
   }
   if (violation.id === 'best-practice') {

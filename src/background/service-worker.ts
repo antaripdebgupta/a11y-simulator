@@ -199,7 +199,7 @@ const handleViolationMessage = async (
 const handleAxeScanRequest = async (
   message: Message<RequestAxeScanPayload>,
   sender: chrome.runtime.MessageSender
-): Promise<{ violations: unknown[]; tabId?: number }> => {
+): Promise<{ violations: unknown[]; needsReview?: unknown[]; tabId?: number }> => {
   const requestedTabId = message.payload?.tabId;
   const tabId =
     typeof requestedTabId === 'number' && requestedTabId > 0 ? requestedTabId : sender.tab?.id;
@@ -224,6 +224,7 @@ const handleAxeScanRequest = async (
     await resetBadge(tabId);
 
     const violations = await runAxeScanForTab(tabId);
+    const needsReview = (violations as unknown as { needsReview?: Result[] }).needsReview ?? [];
 
     const syncSettings = await chrome.storage.sync.get(['minSeverity']);
     const minSeverity = (syncSettings.minSeverity as MinSeverity) || 'minor';
@@ -254,6 +255,8 @@ const handleAxeScanRequest = async (
       previousViolationCount: wcagCount,
       lastDeltaDirection: delta === null ? null : delta > 0 ? 'up' : delta < 0 ? 'down' : 'same',
       [`violations_${tabId}`]: filteredViolations,
+      [`needs_review_${tabId}`]: needsReview,
+      [`needsReview_${tabId}`]: needsReview,
       [`violationCount_${tabId}`]: wcagCount,
     });
 
@@ -267,7 +270,7 @@ const handleAxeScanRequest = async (
     console.debug(
       `[Service Worker] Axe scan complete: ${wcagCount} WCAG, ${bestPractice.length} best practice violations found`
     );
-    return { violations: filteredViolations, tabId };
+    return { violations: filteredViolations, needsReview, tabId };
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     if (
@@ -439,10 +442,13 @@ const processMessage = (
         }
         const stored = await chrome.storage.local.get([
           `violations_${tabId}`,
+          `needs_review_${tabId}`,
+          `needsReview_${tabId}`,
           `violationCount_${tabId}`,
         ]);
         sendResponse({
           violations: stored[`violations_${tabId}`] ?? null,
+          needsReview: stored[`needs_review_${tabId}`] ?? stored[`needsReview_${tabId}`] ?? null,
           violationCount: stored[`violationCount_${tabId}`] ?? null,
         });
       } catch (error) {

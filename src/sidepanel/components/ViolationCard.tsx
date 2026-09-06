@@ -3,6 +3,7 @@ import type { Result } from 'axe-core';
 import { MessageType } from '../../shared/messages';
 import { sendToActiveTab } from '../../shared/messaging';
 import { getCodeFix, hasCodeFix, type FixContext } from '../../shared/code-fixes';
+import { getCriterionForRule } from '../../shared/wcag-criteria';
 
 interface ViolationCardProps {
   violation: Result;
@@ -114,6 +115,12 @@ const CUSTOM_RULE_IDS = new Set([
   'select-options-grouped',
   'color-contrast-unknown',
   'table-headers-exists',
+  'autocomplete-missing',
+  'skip-link-functional',
+  'heading-hierarchy-skip',
+  'aria-label-matches-visible-text',
+  'link-text-generic',
+  'focus-order-dom-visual-mismatch',
 ]);
 
 export const ViolationCard: React.FC<ViolationCardProps> = ({ violation, isNeedsReview }) => {
@@ -337,10 +344,23 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation, isNeeds
         </div>
       )}
 
-      {(violation.id === 'color-contrast' || violation.id === 'color-contrast-enhanced') && (
+      {isNeedsReview ? (
         <p className="violation-card__contrast-note">
-          ⚠ Background colour inheritance may cause underreporting. Elements with CSS-layered or
-          gradient backgrounds may be missed. Verify manually with a contrast checker.
+          ⚠ Background colour cannot be determined automatically — verify contrast manually.
+        </p>
+      ) : (
+        (violation.id === 'color-contrast' || violation.id === 'color-contrast-enhanced') && (
+          <p className="violation-card__contrast-note">
+            ⚠ Background colour inheritance may cause underreporting. Elements with CSS-layered or
+            gradient backgrounds may be missed. Verify manually with a contrast checker.
+          </p>
+        )
+      )}
+
+      {getCriterionForRule(violation.id) === '4.1.1' && (
+        <p className="violation-card__axe-note">
+          Note: WCAG 4.1.1 was retired in WCAG 2.2 but duplicate IDs remain a confirmed screen
+          reader interoperability failure.
         </p>
       )}
 

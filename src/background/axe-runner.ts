@@ -60,13 +60,13 @@ const logViolationRules = (violations: Result[]): void => {
 
 const activeTabScans = new Map<number, Promise<Result[]>>();
 
-export const runAxeScanForTab = async (tabId: number): Promise<Result[]> => {
+export const runAxeScanForTab = async (tabId: number, isAutoScan = false): Promise<Result[]> => {
   if (activeTabScans.has(tabId)) {
     console.debug(`[Axe Runner] Scan already in progress for tab ${tabId}, reusing active scan`);
     return activeTabScans.get(tabId)!;
   }
 
-  const scanPromise = _doRunAxeScanForTab(tabId);
+  const scanPromise = _doRunAxeScanForTab(tabId, isAutoScan);
   activeTabScans.set(tabId, scanPromise);
   try {
     return await scanPromise;
@@ -75,7 +75,7 @@ export const runAxeScanForTab = async (tabId: number): Promise<Result[]> => {
   }
 };
 
-const _doRunAxeScanForTab = async (tabId: number): Promise<Result[]> => {
+const _doRunAxeScanForTab = async (tabId: number, isAutoScan = false): Promise<Result[]> => {
   if (!isValidTabId(tabId) || !chrome.scripting?.executeScript) {
     console.error('[Axe Runner] Invalid tab ID or missing scripting API');
     return [];
@@ -152,6 +152,7 @@ const _doRunAxeScanForTab = async (tabId: number): Promise<Result[]> => {
       'aria-hidden-focus': { enabled: true },
       'aria-input-field-name': { enabled: true },
       'aria-toggle-field-name': { enabled: true },
+      'aria-allowed-attr': { enabled: true },
       'aria-prohibited-attr': { enabled: true },
       'presentation-role-conflict': { enabled: true },
       'button-name': { enabled: true },
@@ -170,8 +171,8 @@ const _doRunAxeScanForTab = async (tabId: number): Promise<Result[]> => {
     const scanResult = await chrome.scripting.executeScript({
       target: { tabId },
       world: 'ISOLATED',
-      args: [WCAG_TAGS, rulesObj],
-      func: async (tagsArg, rulesArg) => {
+      args: [WCAG_TAGS, rulesObj, isAutoScan],
+      func: async (tagsArg, rulesArg, isAutoScanArg) => {
         const tags = tagsArg as readonly string[];
         const rules = rulesArg as Record<string, { enabled: boolean }>;
         try {
@@ -185,7 +186,34 @@ const _doRunAxeScanForTab = async (tabId: number): Promise<Result[]> => {
 
           if (typeof maybeAxe?.configure === 'function') {
             maybeAxe.configure({
-              rules: [{ id: 'aria-valid-attr-value', enabled: true }],
+              rules: [
+                { id: 'aria-allowed-attr', enabled: true },
+                { id: 'aria-valid-attr-value', enabled: true },
+                {
+                  id: 'tabindex',
+                  tags: ['wcag2a', 'wcag243', 'cat.keyboard'],
+                },
+                {
+                  id: 'region',
+                  tags: ['wcag2a', 'wcag131', 'cat.semantics'],
+                },
+                {
+                  id: 'landmark-one-main',
+                  tags: ['wcag2a', 'wcag131', 'cat.semantics'],
+                },
+                {
+                  id: 'landmark-unique',
+                  tags: ['wcag2a', 'wcag131', 'cat.semantics'],
+                },
+                {
+                  id: 'landmark-banner-is-top-level',
+                  tags: ['wcag2a', 'wcag131', 'cat.semantics'],
+                },
+                {
+                  id: 'landmark-no-duplicate-banner',
+                  tags: ['wcag2a', 'wcag131', 'cat.semantics'],
+                },
+              ],
               checks: [
                 {
                   id: 'color-contrast',
@@ -201,137 +229,164 @@ const _doRunAxeScanForTab = async (tabId: number): Promise<Result[]> => {
             });
           }
 
-          // Force axe to see explicit font sizes on tiny inherited-size elements
-          const forcedElements: HTMLElement[] = [];
-          const fontSizeCandidates = Array.from(document.querySelectorAll('span, p, div')).slice(
-            0,
-            500
-          );
-          fontSizeCandidates.forEach((el) => {
-            const htmlEl = el as HTMLElement;
-            const computed = window.getComputedStyle(htmlEl);
-            const size = parseFloat(computed.fontSize);
-            if (size > 0 && size < 14 && !htmlEl.style.fontSize) {
-              htmlEl.setAttribute('data-a11y-size-forced', computed.fontSize);
-              htmlEl.style.fontSize = computed.fontSize;
-              forcedElements.push(htmlEl);
+          async function waitForPageReady(): Promise<void> {
+            if (document.readyState !== 'complete') {
+              await new Promise<void>((resolve) => {
+                window.addEventListener('load', () => resolve(), { once: true });
+              });
             }
-          });
+            // Extra wait for deferred scripts and CSS-dependent background colours
+            await new Promise<void>((resolve) => setTimeout(resolve, 1500));
+            // One rAF to ensure paint cycle completed
+            await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+          }
+
+          if (isAutoScanArg) {
+            await waitForPageReady();
+          }
 
           let violations: unknown[] = [];
-          try {
-            const results = await (
-              maybeAxe as {
-                run: (
-                  context?: unknown,
-                  options?: {
-                    runOnly?: { type: 'tag'; values: string[] };
-                    rules?: Record<string, { enabled: boolean }>;
-                    preload?: boolean;
-                  }
-                ) => Promise<{ violations?: unknown[] }>;
-              }
-            ).run(
-              {
-                include: ['html'],
-                exclude: [
-                  '[data-a11y-simulator]',
-                  '[data-a11y-overlay]',
-                  '.a11y-reading-order-overlay',
-                  '.a11y-tab-order-badge',
-                  '#a11y-sr-root',
-                  '#a11y-filter-svg',
-                  '#a11y-highlighter-style',
-                ],
-              },
-              {
-                runOnly: { type: 'tag', values: [...tags] },
-                rules,
-                preload: false,
-              }
-            );
-            violations = Array.isArray(results.violations) ? results.violations : [];
-
-            const SCRIPT_RANGES: Array<{
-              name: string;
-              lang: string;
-              test: (s: string) => boolean;
-            }> = [
-              { name: 'Arabic', lang: 'ar', test: (s) => /[\u0600-\u06FF]/.test(s) },
-              { name: 'Hebrew', lang: 'he', test: (s) => /[\u0590-\u05FF]/.test(s) },
-              { name: 'Chinese', lang: 'zh', test: (s) => /[\u4E00-\u9FFF]/.test(s) },
-              { name: 'Japanese', lang: 'ja', test: (s) => /[\u3040-\u30FF]/.test(s) },
-              { name: 'Korean', lang: 'ko', test: (s) => /[\uAC00-\uD7AF]/.test(s) },
-              { name: 'Cyrillic', lang: 'ru', test: (s) => /[\u0400-\u04FF]/.test(s) },
-              { name: 'Greek', lang: 'el', test: (s) => /[\u0370-\u03FF]/.test(s) },
-              { name: 'Thai', lang: 'th', test: (s) => /[\u0E00-\u0E7F]/.test(s) },
-            ];
-
-            const isSimEl = (el: Element): boolean =>
-              el.closest(
-                '[data-a11y-simulator], [data-a11y-overlay], .a11y-reading-order-overlay, .a11y-tab-order-badge, #a11y-sr-root, #a11y-filter-svg'
-              ) !== null;
-
-            const videoNodes = Array.from(document.querySelectorAll('video')).filter(
-              (v) => !isSimEl(v)
-            );
-            const syntheticVideoViolations: unknown[] = [];
-            videoNodes.forEach((video) => {
-              const hasCaptionTrack = Array.from(video.querySelectorAll('track')).some(
-                (t) =>
-                  (t as HTMLTrackElement).kind === 'captions' ||
-                  (t as HTMLTrackElement).kind === 'subtitles'
-              );
-              const autoplayWithAudio = video.autoplay && !video.muted;
-              if (!hasCaptionTrack) {
-                const id = video.id ? `#${video.id}` : null;
-                const cls = video.className ? `.${video.className.trim().split(' ')[0]}` : null;
-                const sel = id ?? cls ?? 'video';
-                const alreadyFlagged = violations.some(
-                  (v: unknown) =>
-                    (v as { id: string; nodes?: Array<{ target?: string[] }> }).id ===
-                      'video-caption' &&
-                    (v as { id: string; nodes?: Array<{ target?: string[] }> }).nodes?.some((n) =>
-                      n.target?.includes(sel)
-                    )
-                );
-                if (!alreadyFlagged) {
-                  syntheticVideoViolations.push({
-                    id: 'video-caption',
-                    impact: 'critical',
-                    tags: ['wcag2a', 'wcag122', 'cat.time-and-media'],
-                    description: 'Ensures <video> elements have captions',
-                    help: 'Videos must have captions',
-                    helpUrl: 'https://dequeuniversity.com/rules/axe/4.11/video-caption',
-                    nodes: [
-                      {
-                        target: [sel],
-                        html: video.outerHTML.slice(0, 150),
-                        failureSummary:
-                          'Fix any of the following:\n  Element does not have a <track kind="captions"> child',
-                        any: [],
-                        all: [],
-                        none: [],
-                      },
-                    ],
-                  });
+          let needsReviewItems: unknown[] = [];
+          const results = await (
+            maybeAxe as {
+              run: (
+                context?: unknown,
+                options?: {
+                  runOnly?: { type: 'tag'; values: string[] };
+                  rules?: Record<string, { enabled: boolean }>;
+                  preload?: boolean;
                 }
+              ) => Promise<{ violations?: unknown[]; incomplete?: unknown[] }>;
+            }
+          ).run(
+            {
+              include: ['html'],
+              exclude: [
+                '[data-a11y-simulator]',
+                '[data-a11y-overlay]',
+                '.a11y-reading-order-overlay',
+                '.a11y-tab-order-badge',
+                '#a11y-sr-root',
+                '#a11y-filter-svg',
+                '#a11y-highlighter-style',
+              ],
+            },
+            {
+              runOnly: { type: 'tag', values: [...tags] },
+              rules,
+              preload: false,
+            }
+          );
+          violations = Array.isArray(results.violations) ? results.violations : [];
+          const rawIncomplete = Array.isArray(results.incomplete) ? results.incomplete : [];
+
+          const NEEDS_REVIEW_RULES = new Set([
+            'color-contrast',
+            'color-contrast-enhanced',
+            'frame-tested',
+            'video-caption',
+            'audio-caption',
+            'meta-viewport',
+          ]);
+
+          const candidateIncomplete = (
+            rawIncomplete as Array<{ id: string; nodes?: Array<any> }>
+          ).filter((v) => NEEDS_REVIEW_RULES.has(v.id));
+
+          for (const violation of candidateIncomplete) {
+            const validNodes: any[] = [];
+            for (const node of violation.nodes ?? []) {
+              const anyChecks = node.any ?? [];
+              const allChecks = node.all ?? [];
+              const allCheckResults = [...anyChecks, ...allChecks];
+
+              const isContrastUncertain = allCheckResults.some((check: { message?: string }) => {
+                const msg = String(check.message ?? '').toLowerCase();
+                const summary = String(node.failureSummary ?? '').toLowerCase();
+                return (
+                  msg.includes('background') ||
+                  msg.includes('unable to determine') ||
+                  msg.includes('image') ||
+                  msg.includes('gradient') ||
+                  msg.includes('opacity') ||
+                  summary.includes('background') ||
+                  summary.includes('unable to determine') ||
+                  summary.includes('image') ||
+                  summary.includes('gradient') ||
+                  summary.includes('opacity')
+                );
+              });
+
+              if (isContrastUncertain) {
+                validNodes.push(node);
               }
-              if (autoplayWithAudio) {
+            }
+
+            if (validNodes.length > 0) {
+              needsReviewItems.push({
+                ...violation,
+                nodes: validNodes,
+              });
+            }
+          }
+
+          const SCRIPT_RANGES: Array<{
+            name: string;
+            lang: string;
+            test: (s: string) => boolean;
+          }> = [
+            { name: 'Arabic', lang: 'ar', test: (s) => /[\u0600-\u06FF]/.test(s) },
+            { name: 'Hebrew', lang: 'he', test: (s) => /[\u0590-\u05FF]/.test(s) },
+            { name: 'Chinese', lang: 'zh', test: (s) => /[\u4E00-\u9FFF]/.test(s) },
+            { name: 'Japanese', lang: 'ja', test: (s) => /[\u3040-\u30FF]/.test(s) },
+            { name: 'Korean', lang: 'ko', test: (s) => /[\uAC00-\uD7AF]/.test(s) },
+            { name: 'Cyrillic', lang: 'ru', test: (s) => /[\u0400-\u04FF]/.test(s) },
+            { name: 'Greek', lang: 'el', test: (s) => /[\u0370-\u03FF]/.test(s) },
+            { name: 'Thai', lang: 'th', test: (s) => /[\u0E00-\u0E7F]/.test(s) },
+          ];
+
+          const isSimEl = (el: Element): boolean =>
+            el.closest(
+              '[data-a11y-simulator], [data-a11y-overlay], .a11y-reading-order-overlay, .a11y-tab-order-badge, #a11y-sr-root, #a11y-filter-svg'
+            ) !== null;
+
+          const videoNodes = Array.from(document.querySelectorAll('video')).filter(
+            (v) => !isSimEl(v)
+          );
+          const syntheticVideoViolations: unknown[] = [];
+          videoNodes.forEach((video) => {
+            const hasCaptionTrack = Array.from(video.querySelectorAll('track')).some(
+              (t) =>
+                (t as HTMLTrackElement).kind === 'captions' ||
+                (t as HTMLTrackElement).kind === 'subtitles'
+            );
+            const autoplayWithAudio = video.autoplay && !video.muted;
+            if (!hasCaptionTrack) {
+              const id = video.id ? `#${video.id}` : null;
+              const cls = video.className ? `.${video.className.trim().split(' ')[0]}` : null;
+              const sel = id ?? cls ?? 'video';
+              const alreadyFlagged = violations.some(
+                (v: unknown) =>
+                  (v as { id: string; nodes?: Array<{ target?: string[] }> }).id ===
+                    'video-caption' &&
+                  (v as { id: string; nodes?: Array<{ target?: string[] }> }).nodes?.some((n) =>
+                    n.target?.includes(sel)
+                  )
+              );
+              if (!alreadyFlagged) {
                 syntheticVideoViolations.push({
-                  id: 'video-autoplay-audio',
-                  impact: 'serious',
-                  tags: ['wcag2a', 'wcag142', 'cat.time-and-media'],
-                  description:
-                    'Ensures <video> does not autoplay audio without a mechanism to stop it',
-                  help: 'Video must not autoplay audio',
-                  helpUrl: 'https://dequeuniversity.com/rules/axe/4.11/no-autoplay-audio',
+                  id: 'video-caption',
+                  impact: 'critical',
+                  tags: ['wcag2a', 'wcag122', 'cat.time-and-media'],
+                  description: 'Ensures <video> elements have captions',
+                  help: 'Videos must have captions',
+                  helpUrl: 'https://dequeuniversity.com/rules/axe/4.11/video-caption',
                   nodes: [
                     {
-                      target: [video.id ? `#${video.id}` : 'video'],
+                      target: [sel],
                       html: video.outerHTML.slice(0, 150),
                       failureSummary:
-                        'Fix any of the following:\n  Video autoplays with audio (no muted attribute)',
+                        'Fix any of the following:\n  Element does not have a <track kind="captions"> child',
                       any: [],
                       all: [],
                       none: [],
@@ -339,164 +394,201 @@ const _doRunAxeScanForTab = async (tabId: number): Promise<Result[]> => {
                   ],
                 });
               }
-            });
-            violations = [...violations, ...syntheticVideoViolations];
-
-            const pageLang = (document.documentElement.lang || '').toLowerCase().slice(0, 2);
-            const langViolationNodes: unknown[] = [];
-            const allTextEls = Array.from(
-              document.querySelectorAll(
-                'p, li, td, th, dt, dd, blockquote, figcaption, em, span, div'
-              )
-            )
-              .filter((el) => !isSimEl(el))
-              .slice(0, 500);
-            allTextEls.forEach((el) => {
-              const text = (el as HTMLElement).innerText?.trim() || '';
-              if (text.length < 10) return;
-              const closestLang = (el as HTMLElement).closest('[lang]');
-              if (closestLang) return;
-              for (const range of SCRIPT_RANGES) {
-                if (pageLang !== range.lang && range.test(text)) {
-                  const elId = (el as HTMLElement).id ? `#${(el as HTMLElement).id}` : null;
-                  const tag = el.tagName.toLowerCase();
-                  const cls =
-                    (el as HTMLElement).className &&
-                    typeof (el as HTMLElement).className === 'string'
-                      ? `.${(el as HTMLElement).className.trim().split(' ')[0]}`
-                      : '';
-                  const sel = elId ?? `${tag}${cls}`;
-                  langViolationNodes.push({
-                    target: [sel],
-                    html: (el as HTMLElement).outerHTML.slice(0, 150),
-                    failureSummary: `Fix any of the following:\n  ${range.name} text found but no lang="${range.lang}" attribute on this element or its ancestors`,
+            }
+            if (autoplayWithAudio) {
+              syntheticVideoViolations.push({
+                id: 'video-autoplay-audio',
+                impact: 'serious',
+                tags: ['wcag2a', 'wcag142', 'cat.time-and-media'],
+                description:
+                  'Ensures <video> does not autoplay audio without a mechanism to stop it',
+                help: 'Video must not autoplay audio',
+                helpUrl: 'https://dequeuniversity.com/rules/axe/4.11/no-autoplay-audio',
+                nodes: [
+                  {
+                    target: [video.id ? `#${video.id}` : 'video'],
+                    html: video.outerHTML.slice(0, 150),
+                    failureSummary:
+                      'Fix any of the following:\n  Video autoplays with audio (no muted attribute)',
                     any: [],
                     all: [],
                     none: [],
-                  });
-                  break;
+                  },
+                ],
+              });
+            }
+          });
+          violations = [...violations, ...syntheticVideoViolations];
+
+          const pageLang = (document.documentElement.lang || '').toLowerCase().slice(0, 2);
+          const langViolationNodes: unknown[] = await new Promise((resolve) => {
+            const fn = () => {
+              const results: unknown[] = [];
+              const allTextEls = Array.from(
+                document.querySelectorAll('p, li, blockquote, figcaption')
+              )
+                .filter((el) => !isSimEl(el))
+                .slice(0, 200);
+
+              allTextEls.forEach((el) => {
+                const text = (el as HTMLElement).innerText?.trim() || '';
+                if (text.length < 10) return;
+                const closestLang = (el as HTMLElement).closest('[lang]');
+                if (closestLang) return;
+                for (const range of SCRIPT_RANGES) {
+                  if (pageLang !== range.lang && range.test(text)) {
+                    const elId = (el as HTMLElement).id ? `#${(el as HTMLElement).id}` : null;
+                    const tag = el.tagName.toLowerCase();
+                    const cls =
+                      (el as HTMLElement).className &&
+                      typeof (el as HTMLElement).className === 'string'
+                        ? `.${(el as HTMLElement).className.trim().split(' ')[0]}`
+                        : '';
+                    const sel = elId ?? `${tag}${cls}`;
+                    results.push({
+                      target: [sel],
+                      html: (el as HTMLElement).outerHTML.slice(0, 150),
+                      failureSummary: `Fix any of the following:\n  ${range.name} text found but no lang="${range.lang}" attribute on this element or its ancestors`,
+                      any: [],
+                      all: [],
+                      none: [],
+                    });
+                    break;
+                  }
                 }
-              }
-            });
-            if (langViolationNodes.length > 0) {
-              violations.push({
-                id: 'valid-lang-missing',
-                impact: 'serious',
-                tags: ['wcag2aa', 'wcag312', 'cat.language'],
-                description:
-                  'Ensures elements containing text in a non-page language declare the correct lang attribute',
-                help: 'Language of text passages must be declared with a lang attribute',
-                helpUrl: 'https://dequeuniversity.com/rules/axe/4.11/valid-lang',
-                nodes: langViolationNodes,
               });
-            }
+              resolve(results);
+            };
 
-            const blinkViolationNodes: unknown[] = [];
-            const animCandidates = Array.from(
-              document.querySelectorAll('[style*="animation"], [class*="anim"], [class*="blink"]')
-            )
-              .filter((el) => !isSimEl(el))
-              .slice(0, 500);
-            animCandidates.forEach((el) => {
-              const style = window.getComputedStyle(el as HTMLElement);
-              const animName = style.animationName || '';
-              const animDuration = parseFloat(style.animationDuration || '0');
-              const animIterCount = style.animationIterationCount || '';
-              if (
-                animName !== 'none' &&
-                animName !== '' &&
-                animIterCount === 'infinite' &&
-                animDuration > 0 &&
-                animDuration < 5
-              ) {
-                const htmlEl = el as HTMLElement;
-                const elId = htmlEl.id ? `#${htmlEl.id}` : null;
-                const cls =
-                  htmlEl.className && typeof htmlEl.className === 'string'
-                    ? `.${htmlEl.className.trim().split(' ')[0]}`
-                    : '';
-                const tag = el.tagName.toLowerCase();
-                const sel = elId ?? `${tag}${cls}`;
-                blinkViolationNodes.push({
-                  target: [sel],
-                  html: htmlEl.outerHTML.slice(0, 150),
-                  failureSummary: `Fix any of the following:\n  Element has infinite CSS animation "${animName}" (${animDuration}s) with no pause/stop mechanism`,
-                  any: [],
-                  all: [],
-                  none: [],
-                });
-              }
+            if (typeof window.requestIdleCallback !== 'undefined') {
+              window.requestIdleCallback(fn, { timeout: 2000 });
+            } else {
+              setTimeout(fn, 0);
+            }
+          });
+
+          if (langViolationNodes.length > 0) {
+            violations.push({
+              id: 'valid-lang-missing',
+              impact: 'serious',
+              tags: ['wcag2aa', 'wcag312', 'cat.language'],
+              description:
+                'Ensures elements containing text in a non-page language declare the correct lang attribute',
+              help: 'Language of text passages must be declared with a lang attribute',
+              helpUrl: 'https://dequeuniversity.com/rules/axe/4.11/valid-lang',
+              nodes: langViolationNodes,
             });
-            if (blinkViolationNodes.length > 0) {
-              violations.push({
-                id: 'css-animation-no-stop',
-                impact: 'serious',
-                tags: ['wcag2a', 'wcag222', 'cat.time-and-media'],
-                description:
-                  'Ensures infinite CSS animations provide a mechanism to pause, stop, or hide them',
-                help: 'Moving, blinking or auto-updating content must have a pause/stop control',
-                helpUrl: 'https://www.w3.org/WAI/WCAG21/Understanding/pause-stop-hide',
-                nodes: blinkViolationNodes,
-              });
-            }
+          }
 
-            const colorOnlyNodes: unknown[] = [];
-            document.querySelectorAll('td[style*="color"], span[style*="color"]').forEach((el) => {
-              if (isSimEl(el)) return;
+          const blinkViolationNodes: unknown[] = [];
+          const animCandidates = Array.from(
+            document.querySelectorAll('[style*="animation"], [class*="anim"], [class*="blink"]')
+          )
+            .filter((el) => !isSimEl(el))
+            .slice(0, 500);
+          animCandidates.forEach((el) => {
+            const style = window.getComputedStyle(el as HTMLElement);
+            const animName = style.animationName || '';
+            const animDuration = parseFloat(style.animationDuration || '0');
+            const animIterCount = style.animationIterationCount || '';
+            if (
+              animName !== 'none' &&
+              animName !== '' &&
+              animIterCount === 'infinite' &&
+              animDuration > 0 &&
+              animDuration < 5
+            ) {
               const htmlEl = el as HTMLElement;
-              const text = htmlEl.innerText?.trim() || '';
-              const parent = htmlEl.parentElement;
-              if (!parent) return;
-              const siblings = Array.from(parent.children).filter(
-                (c) => c !== el && (c as HTMLElement).style?.color
-              );
-              if (siblings.length > 0 && text.length > 0) {
-                const tag = el.tagName.toLowerCase();
-                const idx = Array.from(parent.children).indexOf(el) + 1;
-                const parentTag = parent.tagName.toLowerCase();
-                const sel = `${parentTag} > ${tag}:nth-child(${idx})`;
-                colorOnlyNodes.push({
-                  target: [sel],
-                  html: htmlEl.outerHTML.slice(0, 150),
-                  failureSummary:
-                    'Fix any of the following:\n  Status or value is communicated by inline colour alone; add a text label, icon, or aria-label to supplement colour meaning',
-                  any: [],
-                  all: [],
-                  none: [],
-                });
-              }
-            });
-            if (colorOnlyNodes.length > 0) {
-              violations.push({
-                id: 'color-only-meaning',
-                impact: 'serious',
-                tags: ['wcag2a', 'wcag141', 'cat.color'],
-                description: 'Ensures information is not conveyed by colour alone',
-                help: 'Do not use colour as the only visual means of conveying information',
-                helpUrl: 'https://dequeuniversity.com/rules/axe/4.11/color-not-only-meaning',
-                nodes: colorOnlyNodes,
+              const elId = htmlEl.id ? `#${htmlEl.id}` : null;
+              const cls =
+                htmlEl.className && typeof htmlEl.className === 'string'
+                  ? `.${htmlEl.className.trim().split(' ')[0]}`
+                  : '';
+              const tag = el.tagName.toLowerCase();
+              const sel = elId ?? `${tag}${cls}`;
+              blinkViolationNodes.push({
+                target: [sel],
+                html: htmlEl.outerHTML.slice(0, 150),
+                failureSummary: `Fix any of the following:\n  Element has infinite CSS animation "${animName}" (${animDuration}s) with no pause/stop mechanism`,
+                any: [],
+                all: [],
+                none: [],
               });
             }
-          } finally {
-            // Clean up: remove all data-a11y-size-forced attributes and clear the forced inline styles
-            forcedElements.forEach((htmlEl) => {
-              htmlEl.removeAttribute('data-a11y-size-forced');
-              htmlEl.style.fontSize = '';
+          });
+          if (blinkViolationNodes.length > 0) {
+            violations.push({
+              id: 'css-animation-no-stop',
+              impact: 'serious',
+              tags: ['wcag2a', 'wcag222', 'cat.time-and-media'],
+              description:
+                'Ensures infinite CSS animations provide a mechanism to pause, stop, or hide them',
+              help: 'Moving, blinking or auto-updating content must have a pause/stop control',
+              helpUrl: 'https://www.w3.org/WAI/WCAG21/Understanding/pause-stop-hide',
+              nodes: blinkViolationNodes,
+            });
+          }
+
+          const colorOnlyNodes: unknown[] = [];
+          document.querySelectorAll('td[style*="color"], span[style*="color"]').forEach((el) => {
+            if (isSimEl(el)) return;
+            const htmlEl = el as HTMLElement;
+            const text = htmlEl.innerText?.trim() || '';
+            const parent = htmlEl.parentElement;
+            if (!parent) return;
+            const siblings = Array.from(parent.children).filter(
+              (c) => c !== el && (c as HTMLElement).style?.color
+            );
+            if (siblings.length > 0 && text.length > 0) {
+              const tag = el.tagName.toLowerCase();
+              const idx = Array.from(parent.children).indexOf(el) + 1;
+              const parentTag = parent.tagName.toLowerCase();
+              const sel = `${parentTag} > ${tag}:nth-child(${idx})`;
+              colorOnlyNodes.push({
+                target: [sel],
+                html: htmlEl.outerHTML.slice(0, 150),
+                failureSummary:
+                  'Fix any of the following:\n  Status or value is communicated by inline colour alone; add a text label, icon, or aria-label to supplement colour meaning',
+                any: [],
+                all: [],
+                none: [],
+              });
+            }
+          });
+          if (colorOnlyNodes.length > 0) {
+            violations.push({
+              id: 'color-only-meaning',
+              impact: 'serious',
+              tags: ['wcag2a', 'wcag141', 'cat.color'],
+              description: 'Ensures information is not conveyed by colour alone',
+              help: 'Do not use colour as the only visual means of conveying information',
+              helpUrl: 'https://dequeuniversity.com/rules/axe/4.11/color-not-only-meaning',
+              nodes: colorOnlyNodes,
             });
           }
 
           const count = violations.length;
-          console.debug(`[Axe] Scan complete — ${count} violations`);
-          return violations;
+          console.debug(
+            `[Axe] Scan complete — ${count} violations, ${needsReviewItems.length} needs-review`
+          );
+          return { violations, needsReview: needsReviewItems };
         } catch (err) {
           console.error('[Axe] Scan execution error:', err);
-          return [];
+          return { violations: [], needsReview: [] };
         }
       },
     });
 
-    const violations = toResultArray(scanResult[0]?.result);
-    console.debug(`[Axe Runner] Returning ${violations.length} violations`);
+    const rawResult = scanResult[0]?.result as
+      { violations?: unknown[]; needsReview?: unknown[] } | unknown[] | undefined;
+    const violations = toResultArray(Array.isArray(rawResult) ? rawResult : rawResult?.violations);
+    const needsReview = toResultArray(Array.isArray(rawResult) ? [] : rawResult?.needsReview);
+
+    (violations as unknown as { needsReview?: Result[] }).needsReview = needsReview;
+
+    console.debug(
+      `[Axe Runner] Returning ${violations.length} violations, ${needsReview.length} needs-review`
+    );
     logViolationRules(violations);
 
     // Compute severity breakdown counts using node totals
@@ -512,6 +604,8 @@ const _doRunAxeScanForTab = async (tabId: number): Promise<Result[]> => {
       await chrome.storage.local.set({
         a11y_severity_counts: counts,
         [`violations_${tabId}`]: violations,
+        [`needs_review_${tabId}`]: needsReview,
+        [`needsReview_${tabId}`]: needsReview,
         [`violationCount_${tabId}`]: severityCounts.total,
       });
     } catch (err) {
