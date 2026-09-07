@@ -576,7 +576,7 @@ export const CrawlPanel: React.FC = () => {
         <button
           className="crawl-actions__export"
           onClick={() => {
-            if (summary) exportVpat(summary, pages);
+            if (summary) exportVpat(summary, pages, IS_FIREFOX ? 'Firefox' : 'Chrome');
           }}
           type="button"
           disabled={!summary || pages.length === 0}

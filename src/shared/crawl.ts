@@ -1,7 +1,12 @@
 import type { SeverityCounts } from './score';
 import type { CrawlErrorPagePayload, StartCrawlPayload } from './messages';
 
-// Per-page result
+export interface CrawlViolationNode {
+  selector: string;
+  html: string;
+  failureSummary: string;
+}
+
 export interface CrawlViolationSummary {
   ruleId: string;
   impact: string;
@@ -9,6 +14,7 @@ export interface CrawlViolationSummary {
   nodeCount: number;
   wcag: string;
   level: string;
+  nodes?: CrawlViolationNode[];
 }
 
 export interface CrawlPageResult {

@@ -66,7 +66,7 @@ describe('New Custom Accessibility Rules', () => {
       const result = detectSkipLinkFunctional();
       expect(result).not.toBeNull();
       expect(result?.id).toBe('skip-link-functional');
-      expect(result?.nodes?.[0]?.target?.[0]).toBe('body');
+      expect(result?.nodes?.[0]?.target?.[0]).toBe('html');
     });
 
     it('should flag skip link if target ID does not exist', () => {

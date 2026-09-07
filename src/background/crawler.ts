@@ -202,11 +202,18 @@ async function scanPage(tabId: number, url: string, loadTimeMs: number): Promise
   const counts = countsFromViolations(wcag);
   const { score, grade } = computeScore(counts);
 
+  type RawNode = {
+    target?: unknown[];
+    html?: string;
+    outerHTML?: string;
+    failureSummary?: string;
+  };
+
   type RawViolation = {
     id: string;
     impact?: string | null;
     help?: string;
-    nodes?: unknown[];
+    nodes?: RawNode[];
     tags?: string[];
   };
 
@@ -214,9 +221,28 @@ async function scanPage(tabId: number, url: string, loadTimeMs: number): Promise
     ruleId: v.id,
     impact: v.impact ?? 'unknown',
     description: v.help ?? '',
-    nodeCount: Array.isArray(v.nodes) ? v.nodes.length : 0,
+    nodeCount: (v.nodes ?? []).length,
     wcag: (v.tags ?? []).find((t: string) => /^wcag\d+$/.test(t)) ?? '',
-    level: (v.tags ?? []).find((t: string) => /^wcaa?$|^AA?A?$/.test(t)) ?? '',
+    level:
+      (v.tags ?? []).find((t: string) =>
+        ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'].includes(t)
+      ) ?? '',
+    nodes: (v.nodes ?? []).slice(0, 50).map((n: RawNode) => {
+      const rawTarget = n.target?.[0];
+      const selector = Array.isArray(rawTarget)
+        ? String(rawTarget[0] ?? '')
+        : String(rawTarget ?? '');
+
+      // Only store the opening tag — never full HTML (security + size)
+      const fullHtml = n.html ?? n.outerHTML ?? '';
+      const openingTag = fullHtml.match(/^<[^>]+>/)?.[0] ?? fullHtml.slice(0, 100);
+
+      return {
+        selector,
+        html: openingTag,
+        failureSummary: n.failureSummary ?? '',
+      };
+    }),
   }));
 
   const title = await extractTitle(tabId);

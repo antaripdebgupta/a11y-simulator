@@ -8,9 +8,9 @@ export interface SeverityCounts {
 export interface AccessibilityScore {
   score: number; // 0–100
   grade: 'A' | 'B' | 'C' | 'D' | 'F';
-  label: string; // e.g. "Good", "Needs Work"
-  color: string; // hex — for UI rendering
-  penalty: number; // total penalty before clamping
+  label: string;
+  color: string;
+  penalty: number;
 }
 
 const WEIGHTS = {
@@ -21,11 +21,11 @@ const WEIGHTS = {
 } as const;
 
 const GRADE_THRESHOLDS: Array<[number, AccessibilityScore['grade'], string, string]> = [
-  [90, 'A', 'Excellent', '#15803d'],
-  [75, 'B', 'Good', '#16a34a'],
-  [55, 'C', 'Needs Work', '#d97706'],
-  [35, 'D', 'Poor', '#ea580c'],
-  [0, 'F', 'Critical', '#dc2626'],
+  [90, 'A', 'Excellent', '#155e2b'],
+  [75, 'B', 'Good', '#155e2b'],
+  [55, 'C', 'Needs Work', '#5c3400'],
+  [35, 'D', 'Poor', '#8a2400'],
+  [0, 'F', 'Critical', '#7a1212'],
 ];
 
 export function computeScore(counts: SeverityCounts): AccessibilityScore {
