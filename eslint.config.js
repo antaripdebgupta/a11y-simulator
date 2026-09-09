@@ -62,6 +62,7 @@ export default [
         AbortSignal: 'readonly',
         Blob: 'readonly',
         DOMException: 'readonly',
+        HTMLLIElement: 'readonly',
         HTMLTrackElement: 'readonly',
         HTMLVideoElement: 'readonly',
         HTMLMediaElement: 'readonly',

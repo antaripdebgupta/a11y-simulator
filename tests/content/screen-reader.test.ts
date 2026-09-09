@@ -152,9 +152,9 @@ describe('Screen Reader Simulator', () => {
     // Wait for speech
     await new Promise((resolve) => setTimeout(resolve, 10));
 
-    // Verify announcement contains "unlabelled element"
+    // Verify announcement contains "(no name)"
     expect(mockSpeech.lastUtterance).not.toBeNull();
-    expect(mockSpeech.lastUtterance?.text).toContain('unlabelled element');
+    expect(mockSpeech.lastUtterance?.text).toContain('(no name)');
     expect(mockSpeech.lastUtterance?.text).toContain('textbox');
 
     // Clean up

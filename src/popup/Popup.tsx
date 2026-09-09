@@ -314,7 +314,7 @@ const FEATURES: FeatureConfig[] = [
     messageType: MessageType.TOGGLE_KEYBOARD_ONLY,
     Icon: KeyboardIcon,
     name: 'Keyboard Only',
-    description: 'Block mouse, enforce keys',
+    description: 'Block mouse, enforce keys · shows keyboard guide',
   },
   {
     key: 'focusIndicatorsEnabled',

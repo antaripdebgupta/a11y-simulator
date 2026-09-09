@@ -276,6 +276,7 @@ const EXTENSION_ELEMENT_PREFIXES = [
   'a11y-highlight-', // highlight overlay
   'a11y-focus-', // focus indicators style element
   'a11y-simulator-', // any future extension elements
+  'a11y-guide-', // keyboard guide panel
 ] as const;
 
 function isExtensionNode(node: Node): boolean {

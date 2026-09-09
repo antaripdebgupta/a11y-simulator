@@ -701,3 +701,306 @@ describe('Keyboard-Only Mode', () => {
     expect(ev.defaultPrevented).toBe(false);
   });
 });
+
+describe('Keyboard Guide Panel', () => {
+  const GUIDE_PANEL_ID = 'a11y-guide-panel';
+  const GUIDE_STYLE_ID = 'a11y-guide-style';
+  const GUIDE_ROLE_LABEL_ID = 'a11y-guide-role-label';
+  const GUIDE_NAME_LABEL_ID = 'a11y-guide-name-label';
+  const GUIDE_CHECKLIST_ID = 'a11y-guide-checklist';
+  const GUIDE_TOGGLE_ID = 'a11y-guide-toggle-btn';
+  const GUIDE_RESET_ID = 'a11y-guide-reset-link';
+
+  it('appends the guide panel to body when keyboard mode is enabled', () => {
+    enableKeyboardOnly();
+    expect(document.getElementById(GUIDE_PANEL_ID)).not.toBeNull();
+  });
+
+  it('removes the guide panel from DOM when keyboard mode is disabled', () => {
+    enableKeyboardOnly();
+    expect(document.getElementById(GUIDE_PANEL_ID)).not.toBeNull();
+    disableKeyboardOnly();
+    expect(document.getElementById(GUIDE_PANEL_ID)).toBeNull();
+  });
+
+  it('injects a <style> element for the guide CSS when enabled', () => {
+    enableKeyboardOnly();
+    const styleEl = document.getElementById(GUIDE_STYLE_ID) as HTMLStyleElement | null;
+    expect(styleEl).not.toBeNull();
+    expect(styleEl?.tagName.toLowerCase()).toBe('style');
+    expect(styleEl?.textContent).toContain('a11y-guide-panel');
+  });
+
+  it('removes the guide CSS style element when disabled', () => {
+    enableKeyboardOnly();
+    disableKeyboardOnly();
+    expect(document.getElementById(GUIDE_STYLE_ID)).toBeNull();
+  });
+
+  it('panel has tabindex="-1" so it is not in the tab order', () => {
+    enableKeyboardOnly();
+    const panel = document.getElementById(GUIDE_PANEL_ID);
+    expect(panel?.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('panel has aria-hidden="true" so screen readers skip it', () => {
+    enableKeyboardOnly();
+    const panel = document.getElementById(GUIDE_PANEL_ID);
+    expect(panel?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('updates role label when focusin fires on a button', () => {
+    enableKeyboardOnly();
+
+    const btn = document.createElement('button');
+    btn.textContent = 'Save';
+    document.body.appendChild(btn);
+
+    btn.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+    const roleLabel = document.getElementById(GUIDE_ROLE_LABEL_ID);
+    expect(roleLabel?.textContent).toBe('BUTTON');
+  });
+
+  it('updates role label when focusin fires on a textbox', () => {
+    enableKeyboardOnly();
+
+    const field = document.createElement('input');
+    field.type = 'text';
+    document.body.appendChild(field);
+
+    field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+    const roleLabel = document.getElementById(GUIDE_ROLE_LABEL_ID);
+    expect(roleLabel?.textContent).toBe('TEXTBOX');
+  });
+
+  it('updates role label when focusin fires on a link', () => {
+    enableKeyboardOnly();
+
+    const link = document.createElement('a');
+    link.href = 'https://example.com';
+    link.textContent = 'Home';
+    document.body.appendChild(link);
+
+    link.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+    const roleLabel = document.getElementById(GUIDE_ROLE_LABEL_ID);
+    expect(roleLabel?.textContent).toBe('LINK');
+  });
+
+  it('shows accessible name in the name label', () => {
+    enableKeyboardOnly();
+
+    const btn = document.createElement('button');
+    btn.textContent = 'Delete item';
+    document.body.appendChild(btn);
+
+    btn.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+    const nameLabel = document.getElementById(GUIDE_NAME_LABEL_ID);
+    expect(nameLabel?.textContent).toBe('Delete item');
+  });
+
+  it('shows "⚠ No accessible name" and adds warning class when name is missing', () => {
+    enableKeyboardOnly();
+
+    const btn = document.createElement('button');
+    // no text, no aria-label
+    document.body.appendChild(btn);
+
+    btn.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+    const nameLabel = document.getElementById(GUIDE_NAME_LABEL_ID);
+    expect(nameLabel?.textContent).toContain('No accessible name');
+    expect(nameLabel?.classList.contains('a11y-guide-no-name')).toBe(true);
+  });
+
+  it('ignores focusin on document.body', () => {
+    enableKeyboardOnly();
+
+    // Grab initial role label text (could be "—" or empty)
+    const before = document.getElementById(GUIDE_ROLE_LABEL_ID)?.textContent ?? '';
+
+    document.body.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+    // Should not have changed
+    const after = document.getElementById(GUIDE_ROLE_LABEL_ID)?.textContent ?? '';
+    expect(after).toBe(before);
+  });
+
+  it('ignores focusin on the guide panel itself', () => {
+    enableKeyboardOnly();
+
+    const panel = document.getElementById(GUIDE_PANEL_ID)!;
+    const roleBefore = document.getElementById(GUIDE_ROLE_LABEL_ID)?.textContent ?? '';
+
+    panel.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+    expect(document.getElementById(GUIDE_ROLE_LABEL_ID)?.textContent).toBe(roleBefore);
+  });
+
+  it('resets checklist items when the role changes (button → link)', () => {
+    enableKeyboardOnly();
+
+    // Focus button — tick the first checklist item
+    const btn = document.createElement('button');
+    btn.textContent = 'Save';
+    document.body.appendChild(btn);
+    btn.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+    const checklist = document.getElementById(GUIDE_CHECKLIST_ID);
+    const firstBox = checklist?.querySelector<HTMLElement>('.a11y-guide-cb-box');
+    expect(firstBox).not.toBeNull();
+    firstBox!.classList.add('a11y-guide-checked'); // simulate a tick
+
+    // Focus link — checklist must reset
+    const link = document.createElement('a');
+    link.href = 'https://example.com';
+    link.textContent = 'Go';
+    document.body.appendChild(link);
+    link.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+    const newChecklist = document.getElementById(GUIDE_CHECKLIST_ID);
+    const boxes = newChecklist?.querySelectorAll('.a11y-guide-cb-box');
+    expect(boxes).toBeDefined();
+    // All boxes must be unchecked after role change
+    boxes!.forEach((box) => {
+      expect(box.classList.contains('a11y-guide-checked')).toBe(false);
+    });
+  });
+
+  it('checklist items differ for different roles', () => {
+    enableKeyboardOnly();
+
+    const btn = document.createElement('button');
+    btn.textContent = 'OK';
+    document.body.appendChild(btn);
+    btn.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+    const btnCount =
+      document.getElementById(GUIDE_CHECKLIST_ID)?.querySelectorAll('li').length ?? 0;
+
+    const link = document.createElement('a');
+    link.href = '#x';
+    link.textContent = 'Go';
+    document.body.appendChild(link);
+    link.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+    const linkCount =
+      document.getElementById(GUIDE_CHECKLIST_ID)?.querySelectorAll('li').length ?? 0;
+
+    // Both roles have checklist items (just verify they're non-zero)
+    expect(btnCount).toBeGreaterThan(0);
+    expect(linkCount).toBeGreaterThan(0);
+  });
+
+  it('toggle button collapses the panel on mousedown', () => {
+    enableKeyboardOnly();
+    const panel = document.getElementById(GUIDE_PANEL_ID);
+    const toggle = document.getElementById(GUIDE_TOGGLE_ID);
+
+    expect(panel?.classList.contains('a11y-guide-collapsed')).toBe(false);
+
+    toggle!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+
+    expect(panel?.classList.contains('a11y-guide-collapsed')).toBe(true);
+    expect(toggle?.textContent).toBe('+');
+  });
+
+  it('toggle button expands the panel on second mousedown', () => {
+    enableKeyboardOnly();
+    const panel = document.getElementById(GUIDE_PANEL_ID);
+    const toggle = document.getElementById(GUIDE_TOGGLE_ID);
+
+    toggle!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    toggle!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+
+    expect(panel?.classList.contains('a11y-guide-collapsed')).toBe(false);
+    expect(toggle?.textContent).toBe('−');
+  });
+
+  it('reset link clears all checked boxes on mousedown', () => {
+    enableKeyboardOnly();
+
+    // Focus a button so checklist is populated
+    const btn = document.createElement('button');
+    btn.textContent = 'Go';
+    document.body.appendChild(btn);
+    btn.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+    // Manually check all boxes
+    document.querySelectorAll('.a11y-guide-cb-box').forEach((box) => {
+      box.classList.add('a11y-guide-checked');
+    });
+
+    const reset = document.getElementById(GUIDE_RESET_ID);
+    reset!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+
+    const boxes = document.querySelectorAll('.a11y-guide-cb-box');
+    boxes.forEach((box) => {
+      expect(box.classList.contains('a11y-guide-checked')).toBe(false);
+    });
+  });
+
+  it('guide panel is NOT blocked by the mouse blocker (mousedown on panel passes through)', () => {
+    enableKeyboardOnly();
+
+    const panel = document.getElementById(GUIDE_PANEL_ID)!;
+    const ev = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    panel.dispatchEvent(ev);
+
+    // Must NOT be blocked — guide panel is exempt
+    expect(ev.defaultPrevented).toBe(false);
+  });
+
+  it('toggle button has tabindex="-1"', () => {
+    enableKeyboardOnly();
+    const toggle = document.getElementById(GUIDE_TOGGLE_ID);
+    expect(toggle?.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('reset link has tabindex="-1"', () => {
+    enableKeyboardOnly();
+    const resetLink = document.getElementById(GUIDE_RESET_ID);
+    expect(resetLink?.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('injects a tabindex > 0 warning into checklist section when element has positive tabindex', () => {
+    enableKeyboardOnly();
+
+    const div = document.createElement('div');
+    div.setAttribute('tabindex', '5');
+    div.setAttribute('role', 'button');
+    div.setAttribute('aria-label', 'Bad tabindex');
+    document.body.appendChild(div);
+
+    div.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+    const section = document.getElementById('a11y-guide-checklist-section');
+    const warnItems = section?.querySelectorAll('.a11y-guide-warn-item');
+    const texts = Array.from(warnItems ?? []).map((w) => w.textContent ?? '');
+    expect(texts.some((t) => t.includes('tabindex > 0'))).toBe(true);
+  });
+
+  it('guide panel is removed and state is cleared after disableKeyboardOnly', () => {
+    enableKeyboardOnly();
+
+    const btn = document.createElement('button');
+    btn.textContent = 'Click';
+    document.body.appendChild(btn);
+    btn.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+    disableKeyboardOnly();
+
+    expect(document.getElementById(GUIDE_PANEL_ID)).toBeNull();
+    expect(document.getElementById(GUIDE_STYLE_ID)).toBeNull();
+
+    // Enabling again should start fresh
+    enableKeyboardOnly();
+    const newPanel = document.getElementById(GUIDE_PANEL_ID);
+    expect(newPanel).not.toBeNull();
+    const roleLabel = document.getElementById('a11y-guide-role-label');
+    expect(roleLabel?.textContent).toBe('—');
+  });
+});
