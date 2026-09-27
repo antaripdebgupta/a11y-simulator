@@ -390,6 +390,7 @@
   transition: all 120ms ease;
   user-select: none;
   white-space: nowrap;
+  pointer-events: auto;
 }
 
 #a11y-contrast-overlay .a11y-contrast-copy-color-btn:hover {
@@ -445,6 +446,7 @@
   cursor: pointer;
   transition: all 120ms ease;
   user-select: none;
+  pointer-events: auto;
 }
 
 #a11y-contrast-overlay .a11y-contrast-copy-btn:hover {

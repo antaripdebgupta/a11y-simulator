@@ -79,9 +79,12 @@ const ColourInput: React.FC<ColourInputProps> = ({ id, label, value, onChange })
   const [eyedropError, setEyedropError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const nativeRef = useRef<HTMLInputElement>(null);
+  const isTypingRef = useRef(false);
 
   useEffect(() => {
-    setRawHex(value);
+    if (!isTypingRef.current) {
+      setRawHex(value);
+    }
   }, [value]);
 
   useEffect(() => {
@@ -97,21 +100,28 @@ const ColourInput: React.FC<ColourInputProps> = ({ id, label, value, onChange })
 
   const handleTextChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setEyedropError(null);
+    isTypingRef.current = true;
     let v = e.target.value;
     if (v !== '' && !v.startsWith('#')) v = `#${v}`;
     setRawHex(v);
     if (HEX_RE.test(v)) {
-      let normalized = v.toLowerCase();
-      if (normalized.length === 4) {
-        const digits = normalized.slice(1).split('');
-        normalized = '#' + digits.map((d) => d + d).join('');
-      }
-      onChange(normalized);
+      onChange(v.toLowerCase());
     }
   };
 
   const handleTextBlur = () => {
-    if (!HEX_RE.test(rawHex)) setRawHex(value);
+    isTypingRef.current = false;
+    if (!HEX_RE.test(rawHex)) {
+      setRawHex(value);
+      return;
+    }
+    let normalized = rawHex.toLowerCase();
+    if (normalized.length === 4) {
+      const digits = normalized.slice(1).split('');
+      normalized = '#' + digits.map((d) => d + d).join('');
+    }
+    if (normalized !== value) onChange(normalized);
+    setRawHex(normalized);
   };
 
   const handleEyeDrop = useCallback(async () => {
@@ -179,6 +189,9 @@ const ColourInput: React.FC<ColourInputProps> = ({ id, label, value, onChange })
           onBlur={handleTextBlur}
           className={`cc-hex-input${isValid ? '' : ' cc-hex-input--invalid'}`}
           spellCheck={false}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
           maxLength={7}
           aria-label={`${label} hex colour value`}
           aria-invalid={!isValid}

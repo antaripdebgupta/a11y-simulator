@@ -3,7 +3,22 @@ import { MessageType, type Message, type RequestAxeScanPayload } from '../shared
 import { detectComponent, type ComponentInfo } from './component-detector';
 import { getCssPath as generateSelector } from './aria-tree';
 import { buildSyntheticViolation } from '../shared/violation-utils';
-import { IS_FIREFOX } from '../shared/platform';
+//import { IS_FIREFOX } from '../shared/platform';
+
+export let isAxeRunning = false;
+
+export async function waitForAxeIdle(timeoutMs = 10_000, intervalMs = 100): Promise<boolean> {
+  if (!isAxeRunning) return true;
+  const deadline = Date.now() + timeoutMs;
+  return new Promise<boolean>((resolve) => {
+    const check = () => {
+      if (!isAxeRunning) return resolve(true);
+      if (Date.now() >= deadline) return resolve(false);
+      setTimeout(check, intervalMs);
+    };
+    check();
+  });
+}
 
 interface AxeScanResponse {
   violations?: Result[];
@@ -315,16 +330,25 @@ export function detectLabelIdMismatches(): Array<{
 function getEffectiveBackground(el: Element): string | null {
   try {
     let current: Element | null = el;
-    while (current && current !== document.body) {
+    while (current) {
       const bg = window.getComputedStyle(current).backgroundColor;
       if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {
-        return bg;
+        const alphaMatch = bg.match(
+          /rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)/
+        );
+        if (!alphaMatch || parseFloat(alphaMatch[1]!) >= 0.95) {
+          return bg;
+        }
       }
       current = current.parentElement;
     }
-    if (document.body) {
-      return window.getComputedStyle(document.body).backgroundColor;
+    if (document.documentElement) {
+      const htmlBg = window.getComputedStyle(document.documentElement).backgroundColor;
+      if (htmlBg && htmlBg !== 'rgba(0, 0, 0, 0)' && htmlBg !== 'transparent') {
+        return htmlBg;
+      }
     }
+    return 'rgb(255, 255, 255)';
   } catch {
     // ignore
   }
@@ -364,42 +388,204 @@ function findMissedContrastElements(existingSelectors: Set<string>): Array<{
     bgColor: string;
     ratio: number;
   }> = [];
+  const seenSelectors = new Set<string>();
+
+  const pushIfMissed = (el: Element, fg: string, bg: string, selectorOverride?: string) => {
+    const ratio = computeContrastRatio(fg, bg);
+    if (ratio >= 4.5) return; // passes AA
+
+    const selector = selectorOverride || generateSelector(el);
+    if (existingSelectors.has(selector) || seenSelectors.has(selector)) return;
+    seenSelectors.add(selector);
+
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return; // skip invisible
+
+    missed.push({
+      selector,
+      html: (el as HTMLElement).outerHTML?.slice(0, 100) ?? '',
+      fgColor: fg,
+      bgColor: bg,
+      ratio: Math.round(ratio * 100) / 100,
+    });
+  };
 
   try {
-    // Check inline text nodes in elements with explicit background parents
     const candidates = document.querySelectorAll(
       'a > h1, a > h2, a > h3, a > h4, a > h5, a > h6, ' +
         'a > p, a > span, a > strong, a > em, ' +
         'nav a, header a, footer a, ' +
-        '[class*="deal"] a, [class*="card"] a, [class*="promo"] a, [class*="offer"] a'
+        '[class*="deal"] a, [class*="card"] a, [class*="promo"] a, [class*="offer"] a, ' +
+        'p, span, li, td, th, label, figcaption, blockquote, cite, abbr, ' +
+        'h1, h2, h3, h4, h5, h6, dt, dd, small, b, i, u, s, mark, del, ins'
     );
-    const cappedCandidates = Array.from(candidates).slice(0, 300);
+    const cappedCandidates = Array.from(candidates).slice(0, 500);
 
     cappedCandidates.forEach((el) => {
       try {
-        const selector = generateSelector(el); // use existing selector logic
-        if (existingSelectors.has(selector)) return; // already caught by axe
+        if (el.closest('[data-a11y-simulator], [data-a11y-overlay], #a11y-sr-root')) return;
 
         const style = window.getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden') return;
+
         const fg = style.color;
         const bg = getEffectiveBackground(el);
         if (!fg || !bg) return;
 
-        const ratio = computeContrastRatio(fg, bg);
-        if (ratio < 4.5) {
-          // below AA threshold
-          missed.push({
-            selector,
-            html: el.outerHTML.slice(0, 100),
-            fgColor: fg,
-            bgColor: bg,
-            ratio: Math.round(ratio * 100) / 100,
-          });
-        }
+        pushIfMissed(el, fg, bg);
       } catch {
         // Skip individual element failure
       }
     });
+
+    try {
+      const svgTexts = document.querySelectorAll('svg text, svg tspan');
+      Array.from(svgTexts)
+        .slice(0, 100)
+        .forEach((el) => {
+          try {
+            if (el.closest('[data-a11y-simulator], [data-a11y-overlay]')) return;
+            const style = window.getComputedStyle(el);
+            // SVG text uses fill for colour, not the CSS color property
+            const fg = style.fill || style.color;
+            if (!fg || fg === 'none') return;
+            const bg = getEffectiveBackground(el);
+            if (!bg) return;
+            pushIfMissed(el, fg, bg);
+          } catch {
+            /* skip */
+          }
+        });
+    } catch {
+      /* skip */
+    }
+
+    try {
+      const inputs = document.querySelectorAll('input[placeholder], textarea[placeholder]');
+      Array.from(inputs)
+        .slice(0, 100)
+        .forEach((el) => {
+          try {
+            if (el.closest('[data-a11y-simulator], [data-a11y-overlay]')) return;
+            const input = el as HTMLInputElement | HTMLTextAreaElement;
+            if (!input.placeholder) return;
+            const style = window.getComputedStyle(el);
+            const fg = style.color;
+            const bg = getEffectiveBackground(el);
+            if (!fg || !bg) return;
+            const m = fg.match(/\d+/g)?.map(Number);
+            if (!m || m.length < 3) return;
+            const bm = bg.match(/\d+/g)?.map(Number);
+            if (!bm || bm.length < 3) return;
+            const alpha = 0.54;
+            const blendedFg = `rgb(${Math.round(m[0]! * alpha + bm[0]! * (1 - alpha))}, ${Math.round(m[1]! * alpha + bm[1]! * (1 - alpha))}, ${Math.round(m[2]! * alpha + bm[2]! * (1 - alpha))})`;
+            pushIfMissed(el, blendedFg, bg, generateSelector(el) + '::placeholder');
+          } catch {
+            /* skip */
+          }
+        });
+    } catch {
+      /* skip */
+    }
+
+    try {
+      const pseudoCandidates = document.querySelectorAll(
+        'a, button, span, p, div, li, label, h1, h2, h3, h4, h5, h6'
+      );
+      Array.from(pseudoCandidates)
+        .slice(0, 200)
+        .forEach((el) => {
+          try {
+            if (el.closest('[data-a11y-simulator], [data-a11y-overlay]')) return;
+            for (const pseudo of ['::before', '::after'] as const) {
+              const pseudoStyle = window.getComputedStyle(el, pseudo);
+              const content = pseudoStyle.content;
+              if (
+                !content ||
+                content === 'none' ||
+                content === 'normal' ||
+                content === '""' ||
+                content === "''"
+              )
+                continue;
+              const fg = pseudoStyle.color;
+              const bg = getEffectiveBackground(el);
+              if (!fg || !bg) continue;
+              pushIfMissed(el, fg, bg, generateSelector(el) + pseudo);
+            }
+          } catch {
+            /* skip */
+          }
+        });
+    } catch {
+      /* skip */
+    }
+
+    try {
+      const iframes = document.querySelectorAll('iframe');
+      Array.from(iframes)
+        .slice(0, 10)
+        .forEach((iframe) => {
+          try {
+            const iframeDoc = (iframe as HTMLIFrameElement).contentDocument;
+            if (!iframeDoc) return; // cross-origin — skip
+
+            const iframeEls = iframeDoc.querySelectorAll(
+              'p, span, a, h1, h2, h3, h4, h5, h6, li, td, th, label, button'
+            );
+            Array.from(iframeEls)
+              .slice(0, 100)
+              .forEach((el) => {
+                try {
+                  const style = iframeDoc.defaultView?.getComputedStyle(el);
+                  if (!style) return;
+                  if (style.display === 'none' || style.visibility === 'hidden') return;
+
+                  const fg = style.color;
+                  let bg: string | null = null;
+                  let current: Element | null = el;
+                  while (current) {
+                    const elBg = iframeDoc.defaultView?.getComputedStyle(current)?.backgroundColor;
+                    if (elBg && elBg !== 'rgba(0, 0, 0, 0)' && elBg !== 'transparent') {
+                      bg = elBg;
+                      break;
+                    }
+                    current = current.parentElement;
+                  }
+                  if (!bg) bg = 'rgb(255, 255, 255)';
+                  if (!fg) return;
+
+                  const ratio = computeContrastRatio(fg, bg);
+                  if (ratio >= 4.5) return;
+
+                  const tag = el.tagName.toLowerCase();
+                  const id = (el as HTMLElement).id;
+                  const iframeSelector = iframe.id ? `iframe#${iframe.id}` : 'iframe';
+                  const innerSelector = id ? `${tag}#${id}` : tag;
+                  const fullSelector = `${iframeSelector} >>> ${innerSelector}`;
+
+                  if (existingSelectors.has(fullSelector) || seenSelectors.has(fullSelector))
+                    return;
+                  seenSelectors.add(fullSelector);
+
+                  missed.push({
+                    selector: fullSelector,
+                    html: (el as HTMLElement).outerHTML?.slice(0, 100) ?? '',
+                    fgColor: fg,
+                    bgColor: bg,
+                    ratio: Math.round(ratio * 100) / 100,
+                  });
+                } catch {
+                  /* skip */
+                }
+              });
+          } catch {
+            /* skip — cross-origin iframes throw on contentDocument access */
+          }
+        });
+    } catch {
+      /* skip */
+    }
   } catch {
     // DOM access can fail on cross-origin iframes
   }
@@ -1504,6 +1690,7 @@ export const requestAxeScanForCurrentTab = async (tabId?: number): Promise<Resul
 };
 
 const _doScan = async (passedTabId?: number): Promise<Result[]> => {
+  isAxeRunning = true;
   try {
     console.debug('[Content/Axe] Requesting scan from background');
     chrome.runtime.sendMessage({ type: MessageType.SCAN_STARTED }).catch(() => {});
@@ -1513,7 +1700,7 @@ const _doScan = async (passedTabId?: number): Promise<Result[]> => {
       ...(passedTabId ? { payload: { tabId: passedTabId } } : {}),
     };
 
-    const SCAN_TIMEOUT_MS = IS_FIREFOX ? 30_000 : 15_000;
+    const SCAN_TIMEOUT_MS = 30_000;
 
     let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
     const timeoutPromise = new Promise<never>((_, reject) => {
@@ -1705,5 +1892,7 @@ const _doScan = async (passedTabId?: number): Promise<Result[]> => {
       .catch(() => {});
 
     return [];
+  } finally {
+    isAxeRunning = false;
   }
 };

@@ -63,6 +63,8 @@ export default [
         Blob: 'readonly',
         DOMException: 'readonly',
         HTMLLIElement: 'readonly',
+        HTMLTextAreaElement: 'readonly',
+        HTMLIFrameElement: 'readonly',
         HTMLTrackElement: 'readonly',
         HTMLVideoElement: 'readonly',
         HTMLMediaElement: 'readonly',

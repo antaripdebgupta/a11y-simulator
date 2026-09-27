@@ -1,6 +1,7 @@
 import axe from 'axe-core';
 import type { Result } from 'axe-core';
 import { MessageType } from '../shared/messages';
+import { waitForAxeIdle } from './axe-runner';
 import {
   hexToRgb,
   relativeLuminance,
@@ -217,12 +218,43 @@ export function calculateSuggestedFix(
 
   const suggestedHex = rgbToHex(chosenResult.color.r, chosenResult.color.g, chosenResult.color.b);
 
+  const suggestedRgb = chosenResult.color;
+  const fgLum = relativeLuminance(fgRgb);
+  const sugLum = relativeLuminance(suggestedRgb);
+  const fgSugContrast = contrastRatio(fgLum, sugLum);
+
+  let finalHex = suggestedHex;
+  let finalRatio = chosenResult.ratio;
+
+  if (fgSugContrast < 1.5) {
+    const nudgeT = Math.min(1, chosenResult.t + 0.15);
+    let nudged: RgbColour;
+    if (chosenAction === 'lighten') {
+      nudged = {
+        r: fgRgb.r + (255 - fgRgb.r) * nudgeT,
+        g: fgRgb.g + (255 - fgRgb.g) * nudgeT,
+        b: fgRgb.b + (255 - fgRgb.b) * nudgeT,
+      };
+    } else {
+      nudged = {
+        r: fgRgb.r * (1 - nudgeT),
+        g: fgRgb.g * (1 - nudgeT),
+        b: fgRgb.b * (1 - nudgeT),
+      };
+    }
+    const nudgedRatio = contrastRatio(relativeLuminance(nudged), bgLum);
+    if (nudgedRatio >= requiredRatio) {
+      finalHex = rgbToHex(nudged.r, nudged.g, nudged.b);
+      finalRatio = Math.round(nudgedRatio * 100) / 100;
+    }
+  }
+
   return {
     action: chosenAction,
-    suggestedHex,
-    ratio: chosenResult.ratio,
+    suggestedHex: finalHex,
+    ratio: finalRatio,
     originalFg: fgColorStr,
-    text: `Suggested: ${chosenAction} foreground to ${suggestedHex}  (ratio would be ${chosenResult.ratio.toFixed(2)}:1)`,
+    text: `Suggested: ${chosenAction} foreground to ${finalHex}  (ratio would be ${finalRatio.toFixed(2)}:1)`,
   };
 }
 
@@ -786,6 +818,12 @@ export class ContrastOverlayInstance {
       const axeInstance = (typeof window !== 'undefined' && (window as any).axe) || axe;
       if (!axeInstance?.run) return;
 
+      const idle = await waitForAxeIdle(10_000);
+      if (!idle) {
+        console.warn('[Contrast Overlay] Partial rescan skipped — axe is still running');
+        return;
+      }
+
       for (const container of containersToScan) {
         let results: { violations: any[] } = { violations: [] };
         try {
@@ -988,14 +1026,22 @@ export class ContrastOverlayInstance {
     try {
       const axeInstance = (typeof window !== 'undefined' && (window as any).axe) || axe;
       if (axeInstance?.run) {
-        const axeResults = await axeInstance.run(document, {
-          runOnly: {
-            type: 'rule',
-            values: ['color-contrast', 'color-contrast-enhanced'],
-          },
-          resultTypes: ['violations'],
-        });
-        contrastResults = axeResults.violations || [];
+        // Wait for any in-progress axe scan to finish before starting ours
+        const idle = await waitForAxeIdle(15_000);
+        if (!idle) {
+          console.warn(
+            '[Contrast Overlay] Timed out waiting for axe to become idle, skipping scan'
+          );
+        } else {
+          const axeResults = await axeInstance.run(document, {
+            runOnly: {
+              type: 'rule',
+              values: ['color-contrast', 'color-contrast-enhanced'],
+            },
+            resultTypes: ['violations'],
+          });
+          contrastResults = axeResults.violations || [];
+        }
       }
     } catch (err) {
       console.warn('[Contrast Overlay] axe run failed:', err);
@@ -1107,14 +1153,24 @@ export class ContrastOverlayInstance {
       }
     }
 
-    if (items.length === 0) {
+    // Deduplicate violations that share the same suggested fix hex
+    const seenSuggestions = new Set<string>();
+    const deduped = items.filter((item) => {
+      if (!item.suggestedFix?.suggestedHex) return true;
+      const key = `${item.selector}::${item.suggestedFix.suggestedHex}`;
+      if (seenSuggestions.has(key)) return false;
+      seenSuggestions.add(key);
+      return true;
+    });
+
+    if (deduped.length === 0) {
       console.warn(
         '[Contrast Overlay] axe found violations but none resolved to DOM elements.',
         'Raw results:',
         contrastResults
       );
     }
-    return items;
+    return deduped;
   }
 
   private createRoot(): void {
@@ -1365,13 +1421,20 @@ export class ContrastOverlayInstance {
       </div>
     `;
 
+    const stopEvent = (e: Event) => {
+      e.stopPropagation();
+      e.preventDefault();
+    };
+
     // Attach card close button listener
     const cardCloseBtn = this.card.querySelector(
       '.a11y-contrast-card-close-btn'
     ) as HTMLButtonElement | null;
     if (cardCloseBtn) {
+      cardCloseBtn.addEventListener('mousedown', stopEvent);
       cardCloseBtn.addEventListener('click', (e) => {
         e.stopPropagation();
+        e.preventDefault();
         this.state.pinnedIndex = -1;
         this.state.activeIndex = -1;
         this.card?.classList.remove('visible');
@@ -1384,8 +1447,10 @@ export class ContrastOverlayInstance {
       '.a11y-contrast-copy-color-btn'
     ) as HTMLButtonElement | null;
     if (copyColorBtn) {
+      copyColorBtn.addEventListener('mousedown', stopEvent);
       copyColorBtn.addEventListener('click', (e) => {
         e.stopPropagation();
+        e.preventDefault();
         const color = copyColorBtn.dataset.color || item.suggestedFix?.suggestedHex || '';
         if (color && navigator.clipboard?.writeText) {
           navigator.clipboard
@@ -1406,8 +1471,10 @@ export class ContrastOverlayInstance {
     // Attach copy button listener
     const copyBtn = this.card.querySelector('.a11y-contrast-copy-btn') as HTMLButtonElement | null;
     if (copyBtn) {
+      copyBtn.addEventListener('mousedown', stopEvent);
       copyBtn.addEventListener('click', (e) => {
         e.stopPropagation();
+        e.preventDefault();
         const snippet = copyBtn.dataset.snippet || cssSnippet;
         if (navigator.clipboard?.writeText) {
           navigator.clipboard
@@ -1725,9 +1792,13 @@ export class ContrastOverlayInstance {
 
   private onPointerMove(event: MouseEvent): void {
     if (this.state.destroyed || !this.state.enabled) return;
-    if (this.state.pinnedIndex !== -1) return; // card is pinned
+    if (this.state.pinnedIndex !== -1) return;
 
     const index = this.findViolationFromPoint(event.clientX, event.clientY);
+    if (index !== -1) {
+      event.stopPropagation();
+    }
+
     if (index === -1) {
       this.state.hoverIndex = -1;
       this.state.activeIndex = -1;
@@ -1745,7 +1816,6 @@ export class ContrastOverlayInstance {
   private onClick(event: MouseEvent): void {
     if (this.state.destroyed || !this.state.enabled) return;
 
-    // Ignore clicks inside toolbar or detail card
     if (this.toolbar?.contains(event.target as Node) || this.card?.contains(event.target as Node)) {
       return;
     }
@@ -1761,8 +1831,10 @@ export class ContrastOverlayInstance {
       return;
     }
 
+    event.preventDefault();
+    event.stopPropagation();
+
     if (this.state.pinnedIndex === index) {
-      // Unpin
       this.state.pinnedIndex = -1;
       this.state.activeIndex = -1;
       this.card?.classList.remove('visible');
