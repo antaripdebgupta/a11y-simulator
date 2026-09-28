@@ -122,7 +122,6 @@ export function detectPlaceholderOnlyLabels(): ReturnType<typeof buildSyntheticV
 
   candidates.forEach((el) => {
     try {
-      // eslint-disable-next-line no-undef
       const input = el as HTMLInputElement | HTMLTextAreaElement;
       const id = input.id;
       if (id && document.querySelector(`label[for="${id}"]`)) return;

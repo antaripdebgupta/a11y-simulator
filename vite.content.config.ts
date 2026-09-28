@@ -11,17 +11,28 @@ const copyCssPlugin = (): Plugin => ({
   name: 'copy-content-css',
   apply: 'build',
   closeBundle() {
-    const sourceCss = resolve(__dirname, 'src/content/styles/tab-order.css');
+    const cssFiles = [
+      'tab-order.css',
+      'contrast-overlay.css',
+      'reading-order.css',
+      'keyboard-mode.css',
+      'focus-indicators.css',
+      'colour-blind.css',
+    ];
+    const sourceDir = resolve(__dirname, 'src/content/styles');
     const targetDir = resolve(__dirname, 'dist/content/styles');
-    const targetCss = resolve(targetDir, 'tab-order.css');
 
     if (!existsSync(targetDir)) {
       mkdirSync(targetDir, { recursive: true });
     }
 
-    if (existsSync(sourceCss)) {
-      copyFileSync(sourceCss, targetCss);
-      console.log('✓ Copied tab-order.css to dist/content/styles/');
+    for (const file of cssFiles) {
+      const src = resolve(sourceDir, file);
+      const tgt = resolve(targetDir, file);
+      if (existsSync(src)) {
+        copyFileSync(src, tgt);
+        console.log(`✓ Copied ${file} to dist/content/styles/`);
+      }
     }
   },
 });

@@ -447,7 +447,7 @@ const handleMessage = (
   // ── PING — crawler liveness check ─────────────────────
   if (message.type === 'PING') {
     sendResponse({ alive: true });
-    return true;
+    return false;
   }
 
   if (message.type === MessageType.RESET_ALL_FEATURES) {
@@ -626,10 +626,13 @@ const handleMessage = (
   sendResponse({ success: true });
 };
 
+let messageListenerRegistered = false;
+
 const setupMessageListener = (): void => {
+  if (messageListenerRegistered) return;
+  messageListenerRegistered = true;
   chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) => {
-    handleMessage(message, sender, sendResponse);
-    return true;
+    return handleMessage(message, sender, sendResponse) === true;
   });
 };
 

@@ -181,6 +181,7 @@ export const SidePanel: React.FC = () => {
 
   // Axe scan
   const runScan = useCallback(async (): Promise<void> => {
+    if (isScanning) return;
     setIsScanning(true);
     setScanError(null);
     try {
@@ -201,14 +202,16 @@ export const SidePanel: React.FC = () => {
     } finally {
       setIsScanning(false);
     }
-  }, []);
+  }, [isScanning]);
 
   useEffect(() => {
+    let isMounted = true;
     const loadCachedOrScan = async () => {
       try {
         const response = await chrome.runtime.sendMessage({
           type: MessageType.REQUEST_LATEST_RESULTS,
         });
+        if (!isMounted) return;
         if (
           response?.violations &&
           Array.isArray(response.violations) &&
@@ -221,7 +224,7 @@ export const SidePanel: React.FC = () => {
           setScanTime(new Date());
           setIsScanning(false);
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-          if (tab?.url) {
+          if (isMounted && tab?.url) {
             setPageUrl(tab.url);
           }
           return;
@@ -230,9 +233,14 @@ export const SidePanel: React.FC = () => {
         console.debug('[SidePanel] Failed to load cached results, falling back to live scan:', err);
       }
       // No cached results — fall back to a live scan
-      void runScan();
+      if (isMounted) {
+        void runScan();
+      }
     };
     void loadCachedOrScan();
+    return () => {
+      isMounted = false;
+    };
   }, [runScan]);
 
   useEffect(() => {
@@ -339,6 +347,7 @@ export const SidePanel: React.FC = () => {
               </button>
               <CopyMarkdownButton
                 violations={violations}
+                needsReview={needsReview}
                 pageUrl={pageUrl}
                 scanTime={scanTime}
                 disabled={isScanning}

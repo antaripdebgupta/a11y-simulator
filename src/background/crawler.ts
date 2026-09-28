@@ -544,7 +544,8 @@ export async function startCrawl(
         for (const link of links) {
           if (queue.length >= MAX_QUEUE_SIZE) break;
           if (visited.has(link) || queue.includes(link)) continue;
-          if (!isSameDomain(link, seedUrl, config.includeSubdomains)) continue;
+          if (config.sameDomainOnly && !isSameDomain(link, seedUrl, config.includeSubdomains))
+            continue;
           if (matchesExcludePattern(link, config.excludePatterns)) continue;
           if (config.respectRobotsTxt) {
             const allowed = await isAllowedByRobots(link);

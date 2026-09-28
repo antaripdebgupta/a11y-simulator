@@ -73,6 +73,20 @@ interface ColourInputProps {
 
 const HEX_RE = /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/;
 
+function normalizeHexForColorInput(hex: string): string {
+  let cleaned = hex.replace(/^#/, '').trim().toLowerCase();
+  if (cleaned.length === 3) {
+    cleaned = cleaned
+      .split('')
+      .map((c) => c + c)
+      .join('');
+  }
+  if (/^[0-9a-f]{6}$/.test(cleaned)) {
+    return `#${cleaned}`;
+  }
+  return '#000000';
+}
+
 const ColourInput: React.FC<ColourInputProps> = ({ id, label, value, onChange }) => {
   const [rawHex, setRawHex] = useState<string>(value);
   const [picking, setPicking] = useState(false);
@@ -156,6 +170,7 @@ const ColourInput: React.FC<ColourInputProps> = ({ id, label, value, onChange })
   };
 
   const isValid = HEX_RE.test(rawHex);
+  const colorPickerValue = normalizeHexForColorInput(value);
 
   return (
     <div className="cc-input-group">
@@ -166,7 +181,7 @@ const ColourInput: React.FC<ColourInputProps> = ({ id, label, value, onChange })
         <button
           type="button"
           className="cc-swatch-btn"
-          style={{ background: value }}
+          style={{ background: colorPickerValue }}
           onClick={handleSwatchClick}
           aria-label={`Open ${label} colour picker`}
           title={isEyeDropperSupported() ? label : `Open ${label} colour picker`}
@@ -176,7 +191,7 @@ const ColourInput: React.FC<ColourInputProps> = ({ id, label, value, onChange })
           ref={nativeRef}
           type="color"
           id={id}
-          value={value}
+          value={colorPickerValue}
           onChange={handleNativeChange}
           className="cc-native-picker"
           aria-label={`${label} native colour picker`}
@@ -259,7 +274,10 @@ export const ContrastChecker: React.FC = () => {
       hasMounted.current = true;
       return;
     }
-    chrome.storage.local.set({ [STORAGE_KEY]: { fg, bg } });
+    const timer = setTimeout(() => {
+      chrome.storage.local.set({ [STORAGE_KEY]: { fg, bg } }).catch(() => {});
+    }, 300);
+    return () => clearTimeout(timer);
   }, [fg, bg]);
 
   const fgLum = relativeLuminance(hexToRgb(fg));

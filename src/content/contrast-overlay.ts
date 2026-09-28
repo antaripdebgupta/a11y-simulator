@@ -436,6 +436,7 @@ export class ContrastOverlayInstance {
 
   public scheduleUpdate(): void {
     if (this.state.destroyed) return;
+    this.isDirty = true;
     if (this.state.raf !== null) return;
     this.state.raf = window.requestAnimationFrame(() => {
       this.state.raf = null;
@@ -443,18 +444,32 @@ export class ContrastOverlayInstance {
     });
   }
 
+  private lastCheckTime = 0;
+  private isDirty = true;
+
+  public markDirty(): void {
+    this.isDirty = true;
+  }
+
   private startSyncLoop(): void {
     if (this.syncLoopId !== null) return;
     const tick = () => {
       if (this.state.destroyed) return;
+      const now = window.performance.now();
       if (
         this.state.enabled &&
         typeof document !== 'undefined' &&
         document.visibilityState === 'visible'
       ) {
-        this.updateBoxes();
+        if (this.isDirty || now - this.lastCheckTime >= 250) {
+          this.lastCheckTime = now;
+          this.isDirty = false;
+          this.updateBoxes();
+        }
       }
-      this.syncLoopId = window.requestAnimationFrame(tick);
+      if (!this.state.destroyed) {
+        this.syncLoopId = window.requestAnimationFrame(tick);
+      }
     };
     this.syncLoopId = window.requestAnimationFrame(tick);
   }

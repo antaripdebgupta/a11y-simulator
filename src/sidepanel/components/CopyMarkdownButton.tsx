@@ -3,6 +3,7 @@ import { exportAsMarkdown, type Violation } from '../../popup/utils/exportReport
 
 interface CopyMarkdownButtonProps {
   violations: Violation[];
+  needsReview?: Violation[];
   pageUrl: string;
   scanTime: Date | null;
   disabled?: boolean;
@@ -62,6 +63,7 @@ const SpinnerIcon: React.FC = () => (
 
 export const CopyMarkdownButton: React.FC<CopyMarkdownButtonProps> = ({
   violations,
+  needsReview = [],
   pageUrl,
   scanTime,
   disabled = false,
@@ -81,7 +83,7 @@ export const CopyMarkdownButton: React.FC<CopyMarkdownButtonProps> = ({
     if (state === 'copying') return;
     setState('copying');
     try {
-      const markdown = exportAsMarkdown(violations, pageUrl, scanTime ?? new Date());
+      const markdown = exportAsMarkdown(violations, pageUrl, scanTime ?? new Date(), needsReview);
       await navigator.clipboard.writeText(markdown);
       setState('copied');
 

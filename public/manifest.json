@@ -27,7 +27,14 @@
     {
       "matches": ["<all_urls>"],
       "js": ["content/index.js"],
-      "css": ["content/styles/tab-order.css"],
+      "css": [
+        "content/styles/tab-order.css",
+        "content/styles/contrast-overlay.css",
+        "content/styles/reading-order.css",
+        "content/styles/keyboard-mode.css",
+        "content/styles/focus-indicators.css",
+        "content/styles/colour-blind.css"
+      ],
       "run_at": "document_idle"
     }
   ],

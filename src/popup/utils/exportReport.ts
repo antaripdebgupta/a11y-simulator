@@ -913,7 +913,7 @@ export function exportAsMarkdown(
   if (bestPractice.length > 0) md += renderTable('Best Practice', bestPractice);
 
   if (needsReview && needsReview.length > 0) {
-    md += `\n### ⚠ Needs Review (${needsReview.length})\n\n`;
+    md += `\n### Needs Review (${needsReview.length})\n\n`;
     md += `> These items require manual verification — automated tools cannot determine contrast ratios for gradient, image, or layered backgrounds.\n\n`;
     md += `| Rule | Description | Element | WCAG |\n`;
     md += `|------|-------------|---------|------|\n`;

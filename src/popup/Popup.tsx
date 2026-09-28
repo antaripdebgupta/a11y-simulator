@@ -468,10 +468,18 @@ export const Popup: React.FC = () => {
         localKeys.push(`violationCount_${activeTabId}`);
       }
 
-      const [storedSync, storedLocal] = await Promise.all([
-        chrome.storage.sync.get(syncKeys),
-        chrome.storage.local.get(localKeys),
+      const [rawSync, rawLocal] = await Promise.all([
+        chrome.storage.sync.get(syncKeys).catch((err) => {
+          console.warn('[Popup] Failed to read sync storage:', err);
+          return {};
+        }),
+        chrome.storage.local.get(localKeys).catch((err) => {
+          console.warn('[Popup] Failed to read local storage:', err);
+          return {};
+        }),
       ]);
+      const storedSync: Record<string, any> = rawSync || {};
+      const storedLocal: Record<string, any> = rawLocal || {};
 
       const stored = { ...storedSync, ...storedLocal };
       setPreviousViolationCount(

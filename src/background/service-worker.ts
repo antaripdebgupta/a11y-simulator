@@ -330,19 +330,19 @@ const processMessage = (
 
   if (message.type === 'PING_SW') {
     sendResponse({ alive: true });
-    return true;
+    return false;
   }
 
   if (message.type === MessageType.SCAN_STARTED) {
     sendResponse({ success: true });
-    return true;
+    return false;
   }
 
   if (message.type === MessageType.START_CRAWL) {
     const payload = message.payload as StartCrawlPayload;
     if (getCrawlStatus() === 'running') {
       sendResponse({ error: 'Crawl already running' });
-      return true;
+      return false;
     }
     startCrawl(payload).catch((err) => {
       chrome.runtime
@@ -358,13 +358,13 @@ const processMessage = (
         .catch(() => {});
     });
     sendResponse({ started: true });
-    return true;
+    return false;
   }
 
   if (message.type === MessageType.STOP_CRAWL) {
     stopCrawl();
     sendResponse({ stopped: true });
-    return true;
+    return false;
   }
 
   if (message.type === MessageType.REQUEST_AXE_SCAN) {
@@ -428,7 +428,7 @@ const processMessage = (
       await chrome.action.setBadgeText({ text: '', ...badgeScope });
     });
     sendResponse({ success: true });
-    return true;
+    return false;
   }
 
   if (message.type === MessageType.REQUEST_LATEST_RESULTS) {
