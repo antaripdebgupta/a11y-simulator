@@ -23,6 +23,7 @@ import {
   type ToggleContrastOverlayPayload,
 } from '../shared/messages';
 import { getFromStorage, setInStorage } from '../shared/storage';
+import { isOrphanedError } from '../shared/utils';
 import './styles/colour-blind.css';
 import './styles/keyboard-mode.css';
 import './styles/focus-indicators.css';
@@ -189,6 +190,103 @@ const setupMediaPlaybackDetection = (): void => {
   );
 };
 
+function teardownAllFeatures(): void {
+  try {
+    clearTabOrder();
+  } catch {
+    /* ignore */
+  }
+  try {
+    destroyScreenReader();
+  } catch {
+    /* ignore */
+  }
+  try {
+    disableKeyboardOnly();
+  } catch {
+    /* ignore */
+  }
+  try {
+    disableFocusIndicators();
+  } catch {
+    /* ignore */
+  }
+  try {
+    readingOrderOverlay.disable();
+  } catch {
+    /* ignore */
+  }
+  try {
+    applyColourBlindFilter('none');
+  } catch {
+    /* ignore */
+  }
+  try {
+    void toggleContrastOverlay(false);
+  } catch {
+    /* ignore */
+  }
+  try {
+    document.querySelectorAll('[data-a11y-simulator]').forEach((node) => node.remove());
+  } catch {
+    /* ignore */
+  }
+}
+
+function showUpdateToast(): void {
+  if ((window as any).__a11yUpdateToastShown) return;
+  (window as any).__a11yUpdateToastShown = true;
+
+  const toast = document.createElement('div');
+  toast.setAttribute('role', 'status');
+  toast.setAttribute('aria-live', 'polite');
+  toast.setAttribute('data-a11y-simulator', 'update-toast');
+  toast.style.cssText = [
+    'position:fixed',
+    'bottom:20px',
+    'right:20px',
+    'z-index:2147483647',
+    'background:#1e293b',
+    'color:#f8fafc',
+    'padding:12px 16px',
+    'border-radius:8px',
+    'font:14px/1.5 system-ui,sans-serif',
+    'box-shadow:0 4px 12px rgba(0,0,0,0.3)',
+    'display:flex',
+    'align-items:center',
+    'gap:12px',
+    'max-width:320px',
+  ].join(';');
+
+  const label = document.createElement('span');
+  label.textContent = '🔄 A11y Simulator updated';
+
+  const reloadBtn = document.createElement('button');
+  reloadBtn.textContent = 'Reload tab';
+  reloadBtn.style.cssText =
+    'background:#3b82f6;color:#fff;border:none;padding:4px 10px;border-radius:5px;font:inherit;cursor:pointer;white-space:nowrap;';
+  reloadBtn.addEventListener('click', () => {
+    window.location.reload();
+  });
+
+  const dismissBtn = document.createElement('button');
+  dismissBtn.textContent = '✕';
+  dismissBtn.setAttribute('aria-label', 'Dismiss');
+  dismissBtn.style.cssText =
+    'background:none;border:none;color:#94a3b8;font:inherit;cursor:pointer;padding:0 4px;';
+  dismissBtn.addEventListener('click', () => {
+    toast.remove();
+  });
+
+  toast.appendChild(label);
+  toast.appendChild(reloadBtn);
+  toast.appendChild(dismissBtn);
+
+  document.body?.appendChild(toast);
+
+  setTimeout(() => toast.remove(), 12_000);
+}
+
 const sendViolationCount = (count: number, generation: number): void => {
   // If a newer scan has started, discard this stale result
   if (generation !== _scanGeneration) {
@@ -220,10 +318,15 @@ const sendViolationCount = (count: number, generation: number): void => {
   console.debug('[Content Script] Sending VIOLATION_COUNT:', payload.count);
   chrome.runtime.sendMessage(message, () => {
     if (chrome.runtime.lastError) {
-      console.error(
-        '[Content Script] Failed sending violation count:',
-        chrome.runtime.lastError.message
-      );
+      if (isOrphanedError(chrome.runtime.lastError)) {
+        teardownAllFeatures();
+        showUpdateToast();
+      } else {
+        console.error(
+          '[Content Script] Failed sending violation count:',
+          chrome.runtime.lastError.message
+        );
+      }
     } else {
       console.debug('[Content Script] Violation count sent successfully');
     }
@@ -450,16 +553,15 @@ const handleMessage = (
     return false;
   }
 
+  if (message.type === MessageType.EXTENSION_UPDATING) {
+    teardownAllFeatures();
+    showUpdateToast();
+    sendResponse({ ok: true });
+    return;
+  }
+
   if (message.type === MessageType.RESET_ALL_FEATURES) {
-    clearTabOrder();
-    destroyScreenReader();
-    applyColourBlindFilter('none');
-    disableKeyboardOnly();
-    disableFocusIndicators();
-    readingOrderOverlay.disable();
-
-    document.querySelectorAll('[data-a11y-simulator]').forEach((node) => node.remove());
-
+    teardownAllFeatures();
     sendResponse({ success: true });
     return;
   }

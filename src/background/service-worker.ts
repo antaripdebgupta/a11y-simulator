@@ -459,6 +459,33 @@ const processMessage = (
     return true;
   }
 
+  if (message.type === MessageType.LOG_ERROR) {
+    const { surface, error, stack } = (message.payload ?? {}) as {
+      surface: string;
+      error: string;
+      stack: string;
+    };
+    void (async () => {
+      try {
+        const existing = await chrome.storage.local.get('error_log');
+        const log: unknown[] = (existing['error_log'] as unknown[]) ?? [];
+        log.push({
+          surface,
+          error,
+          stack,
+          timestamp: Date.now(),
+          url: sender.url ?? '',
+        });
+        const trimmed = log.slice(-20);
+        await chrome.storage.local.set({ error_log: trimmed });
+      } catch {
+        // Storage may be full — do not throw
+      }
+      sendResponse({ ok: true });
+    })();
+    return true;
+  }
+
   if (message.type === MessageType.POPUP_OPENED || message.type === MessageType.SIDEPANEL_OPENED) {
     sendResponse({ success: true });
     return false;
@@ -609,6 +636,29 @@ const setupListeners = (): void => {
       }
     }
   });
+
+  if (chrome.runtime?.onUpdateAvailable) {
+    chrome.runtime.onUpdateAvailable.addListener(async () => {
+      try {
+        const tabs = await chrome.tabs.query({
+          url: ['http://*/*', 'https://*/*'],
+        });
+
+        await Promise.allSettled(
+          tabs.map((tab) => {
+            if (!tab.id) return Promise.resolve();
+            return chrome.tabs
+              .sendMessage(tab.id, { type: MessageType.EXTENSION_UPDATING })
+              .catch(() => {
+                // Tab may not have the content script — ignore
+              });
+          })
+        );
+      } catch {
+        // Query may fail if permissions are revoked during update
+      }
+    });
+  }
 
   chrome.commands.onCommand.addListener((command) => {
     if (command === 'toggle-sidepanel' && !IS_FIREFOX) {

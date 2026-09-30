@@ -438,3 +438,58 @@ body {
 .copy-md-btn--copying .copy-md-btn__spinner {
   animation: spin 0.7s linear infinite;
 }
+
+/* Recovery Boundary UI */
+.recovery-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 16px;
+  background: #fef2f2;
+  border-left: 3px solid #dc2626;
+  font-size: 12px;
+  color: #7f1d1d;
+}
+
+.recovery-card {
+  margin: 8px 16px;
+  padding: 12px;
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #7f1d1d;
+}
+
+.recovery-card__title {
+  font-weight: 600;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.recovery-card__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.recovery-btn {
+  padding: 5px 12px;
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid #fca5a5;
+  background: #fff;
+  color: #dc2626;
+  cursor: pointer;
+}
+.recovery-btn:hover {
+  background: #fef2f2;
+}
+
+.recovery-btn--secondary {
+  color: #6b7280;
+  border-color: #d1d5db;
+}

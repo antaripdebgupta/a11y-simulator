@@ -25,6 +25,7 @@ import { splitViolations } from '../shared/wcag-criteria';
 import { CHECKLIST_ITEMS } from '../shared/checklist-items';
 import { normaliseChecklistUrl, type ScanHistoryEntry } from '../shared/storage';
 import ErrorBoundary from './components/ErrorBoundary';
+import { RecoveryBoundary } from '../shared/RecoveryBoundary';
 import { CopyMarkdownButton } from './components/CopyMarkdownButton';
 import { computeSeverityCounts } from '../shared/violation-utils';
 import { ViolationsTab } from './ViolationsTab';
@@ -446,15 +447,17 @@ export const SidePanel: React.FC = () => {
             hidden={activeTab !== 'violations'}
             className="sidepanel__panel"
           >
-            <ViolationsTab
-              violations={violations}
-              needsReview={needsReview}
-              isScanning={isScanning}
-              ignoredMap={ignoredMap}
-              showIgnored={showIgnored}
-              setShowIgnored={setShowIgnored}
-              onHighlight={handleHighlight}
-            />
+            <RecoveryBoundary fallbackLabel="Violations Report" onReset={runScan}>
+              <ViolationsTab
+                violations={violations}
+                needsReview={needsReview}
+                isScanning={isScanning}
+                ignoredMap={ignoredMap}
+                showIgnored={showIgnored}
+                setShowIgnored={setShowIgnored}
+                onHighlight={handleHighlight}
+              />
+            </RecoveryBoundary>
           </section>
 
           <section
@@ -464,7 +467,9 @@ export const SidePanel: React.FC = () => {
             hidden={activeTab !== 'aria-tree'}
             className="sidepanel__panel sidepanel__panel--tree"
           >
-            <AriaTreeTab violations={violations} onHighlight={handleHighlight} />
+            <RecoveryBoundary fallbackLabel="ARIA Tree" onReset={runScan}>
+              <AriaTreeTab violations={violations} onHighlight={handleHighlight} />
+            </RecoveryBoundary>
           </section>
 
           <section
@@ -474,7 +479,9 @@ export const SidePanel: React.FC = () => {
             hidden={activeTab !== 'checklist'}
             className="sidepanel__panel"
           >
-            <ChecklistTab />
+            <RecoveryBoundary fallbackLabel="Checklist">
+              <ChecklistTab />
+            </RecoveryBoundary>
           </section>
 
           <section
@@ -484,7 +491,13 @@ export const SidePanel: React.FC = () => {
             hidden={activeTab !== 'score'}
             className="sidepanel__panel"
           >
-            <ScoreTab counts={sidePanelCounts} scanHistory={scanHistory} scoreDelta={scoreDelta} />
+            <RecoveryBoundary fallbackLabel="Score">
+              <ScoreTab
+                counts={sidePanelCounts}
+                scanHistory={scanHistory}
+                scoreDelta={scoreDelta}
+              />
+            </RecoveryBoundary>
           </section>
 
           <section
@@ -494,7 +507,9 @@ export const SidePanel: React.FC = () => {
             hidden={activeTab !== 'crawl'}
             className="sidepanel__panel"
           >
-            <CrawlTab />
+            <RecoveryBoundary fallbackLabel="Crawl">
+              <CrawlTab />
+            </RecoveryBoundary>
           </section>
         </main>
       </div>
