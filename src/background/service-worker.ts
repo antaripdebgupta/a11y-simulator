@@ -558,6 +558,16 @@ const handleIntervalScanSettingsChange = async () => {
 
 const setupListeners = (): void => {
   console.debug('[Service Worker] Setting up message and tab listeners');
+  if (chrome.runtime?.onInstalled) {
+    chrome.runtime.onInstalled.addListener((details) => {
+      if (details.reason === 'install') {
+        // First install only — not update, not browser_update
+        chrome.storage.local.set({ onboarding_complete: false });
+      }
+      // Do NOT set the flag on 'update' — existing users skip onboarding
+    });
+  }
+
   chrome.runtime.onMessage.addListener(processMessage);
 
   if (chrome.alarms) {

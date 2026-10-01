@@ -1,9 +1,14 @@
 import { vi, beforeEach } from 'vitest';
+import '@testing-library/jest-dom';
 
 const chromeMock = {
   runtime: {
     sendMessage: vi.fn(),
     lastError: undefined as { message?: string } | undefined,
+    onInstalled: {
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+    },
     onMessage: {
       addListener: vi.fn(),
       removeListener: vi.fn(),

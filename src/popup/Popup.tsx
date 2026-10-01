@@ -11,6 +11,7 @@ import { ToggleSwitch } from './components/ToggleSwitch';
 import { ViolationBadge } from './components/ViolationBadge';
 import { ColourBlindPicker } from './components/ColourBlindPicker';
 import { SeverityBreakdown } from './components/SeverityBreakdown';
+import { OnboardingOverlay } from './components/OnboardingOverlay';
 import { IS_FIREFOX, openSidePanel } from '../shared/platform';
 
 import { exportAsJSON, exportAsCSV, exportAsCompact } from './utils/exportReport';
@@ -351,6 +352,7 @@ const DEFAULT_SEVERITY_COUNTS: SeverityCounts = {
 };
 
 export const Popup: React.FC = () => {
+  const [showOnboarding, setShowOnboarding] = useState(false);
   const [view, setView] = useState<'main' | 'settings' | 'contrast'>('main');
   const [featureState, setFeatureState] = useState<FeatureState>(DEFAULT_FEATURE_STATE);
   const [violationCount, setViolationCount] = useState(0);
@@ -376,6 +378,16 @@ export const Popup: React.FC = () => {
   const [exportDropdownOpen, setExportDropdownOpen] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
+
+  const completeOnboarding = useCallback(async (): Promise<void> => {
+    try {
+      await chrome.storage.local.set({ onboarding_complete: true });
+    } catch {
+      // Storage failure — still dismiss the UI so the user is not stuck
+    } finally {
+      setShowOnboarding(false);
+    }
+  }, []);
 
   const triggerScan = useCallback(async (tabId: number): Promise<void> => {
     const MAX_ATTEMPTS = IS_FIREFOX ? 3 : 1;
@@ -477,6 +489,7 @@ export const Popup: React.FC = () => {
         'intervalScanSeconds',
       ];
       const localKeys = [
+        'onboarding_complete',
         'previousViolationCount',
         'lastDeltaDirection',
         'a11y_severity_counts',
@@ -500,6 +513,9 @@ export const Popup: React.FC = () => {
       const storedLocal: Record<string, any> = rawLocal || {};
 
       const stored = { ...storedSync, ...storedLocal };
+      const shouldOnboard = stored['onboarding_complete'] === false;
+      setShowOnboarding(shouldOnboard);
+
       setPreviousViolationCount(
         stored.previousViolationCount !== undefined && stored.previousViolationCount !== null
           ? Number(stored.previousViolationCount)
@@ -912,6 +928,7 @@ export const Popup: React.FC = () => {
 
   return (
     <div className="popup-root">
+      {showOnboarding && <OnboardingOverlay onComplete={completeOnboarding} />}
       <header className="popup-header">
         <div className="popup-logo">
           <LogoIcon />

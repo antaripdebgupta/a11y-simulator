@@ -50,11 +50,73 @@ function normaliseHistoryUrl(url: string): string {
 const truncateUrl = (url: string, maxLen = 40): string =>
   url.length <= maxLen ? url : `${url.slice(0, maxLen - 1)}…`;
 
-const badgeColor = (count: number): string => {
+const UNSCANNABLE_PREFIXES = [
+  'chrome://',
+  'chrome-extension://',
+  'edge://',
+  'about:',
+  'brave://',
+  'opera://',
+  'moz-extension://',
+];
+
+const isUnscannableUrl = (url: string | undefined): boolean => {
+  if (!url) return false;
+  return UNSCANNABLE_PREFIXES.some((prefix) => url.startsWith(prefix));
+};
+
+const badgeColor = (count: number, isBlocked: boolean): string => {
+  if (isBlocked) return '#6b7280';
   if (count === 0) return '#166534';
   if (count < 5) return '#b45309';
   return '#b42318';
 };
+
+const BlockedStateIcon: React.FC = () => (
+  <svg
+    className="empty-state__icon"
+    width="56"
+    height="56"
+    viewBox="0 0 56 56"
+    fill="none"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <circle cx="28" cy="28" r="26" fill="#f3f4f6" stroke="#9ca3af" strokeWidth="2" />
+    <rect
+      x="20"
+      y="26"
+      width="16"
+      height="12"
+      rx="2"
+      stroke="#6b7280"
+      strokeWidth="2"
+      fill="none"
+    />
+    <path d="M23 26v-4a5 5 0 0110 0v4" stroke="#6b7280" strokeWidth="2" strokeLinecap="round" />
+  </svg>
+);
+
+const EmptyStateIcon: React.FC = () => (
+  <svg
+    className="empty-state__icon"
+    width="56"
+    height="56"
+    viewBox="0 0 56 56"
+    fill="none"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <circle cx="28" cy="28" r="26" fill="#dcfce7" stroke="#16a34a" strokeWidth="2" />
+    <path
+      d="M16 29l8 8 16-17"
+      stroke="#16a34a"
+      strokeWidth="3"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
 
 export const SidePanel: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('violations');
@@ -182,7 +244,7 @@ export const SidePanel: React.FC = () => {
 
   // Axe scan
   const runScan = useCallback(async (): Promise<void> => {
-    if (isScanning) return;
+    if (isScanning || isUnscannableUrl(pageUrl)) return;
     setIsScanning(true);
     setScanError(null);
     try {
@@ -203,7 +265,7 @@ export const SidePanel: React.FC = () => {
     } finally {
       setIsScanning(false);
     }
-  }, [isScanning]);
+  }, [isScanning, pageUrl]);
 
   useEffect(() => {
     let isMounted = true;
@@ -234,7 +296,7 @@ export const SidePanel: React.FC = () => {
         console.debug('[SidePanel] Failed to load cached results, falling back to live scan:', err);
       }
       // No cached results — fall back to a live scan
-      if (isMounted) {
+      if (isMounted && !isUnscannableUrl(pageUrl)) {
         void runScan();
       }
     };
@@ -242,7 +304,7 @@ export const SidePanel: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [runScan]);
+  }, [runScan, pageUrl]);
 
   useEffect(() => {
     const listener = (message: Message): void => {
@@ -300,11 +362,12 @@ export const SidePanel: React.FC = () => {
     };
   }, []);
 
+  const isBlocked = isUnscannableUrl(pageUrl);
   const wcagTotalCount = wcag.length;
 
   // liveCount reflects DOM mutations; fall back to scan result count.
-  const displayCount = liveCount ?? wcagTotalCount;
-  const countBadgeColor = badgeColor(displayCount);
+  const displayCount = isBlocked ? 0 : (liveCount ?? wcagTotalCount);
+  const countBadgeColor = badgeColor(displayCount, isBlocked);
 
   const handleHighlight = useCallback(async (selector: string): Promise<void> => {
     try {
@@ -340,7 +403,7 @@ export const SidePanel: React.FC = () => {
               <button
                 className="sidepanel__rescan-btn"
                 onClick={() => void runScan()}
-                disabled={isScanning}
+                disabled={isScanning || isBlocked}
                 type="button"
                 aria-label="Re-scan page for accessibility violations"
               >
@@ -351,7 +414,7 @@ export const SidePanel: React.FC = () => {
                 needsReview={needsReview}
                 pageUrl={pageUrl}
                 scanTime={scanTime}
-                disabled={isScanning}
+                disabled={isScanning || isBlocked}
               />
             </div>
           </div>
@@ -368,6 +431,15 @@ export const SidePanel: React.FC = () => {
             Automated checks detect ~30–40% of WCAG issues. Use with manual testing.
           </p>
         </header>
+
+        {pageUrl.startsWith('file://') && !isBlocked && (
+          <div className="scan-warning-banner" role="status">
+            <span>
+              Note: axe cannot guarantee complete accessibility scan results on local files
+              (file://).
+            </span>
+          </div>
+        )}
 
         {scanError && (
           <div className="scan-error-banner" role="alert">
@@ -448,15 +520,37 @@ export const SidePanel: React.FC = () => {
             className="sidepanel__panel"
           >
             <RecoveryBoundary fallbackLabel="Violations Report" onReset={runScan}>
-              <ViolationsTab
-                violations={violations}
-                needsReview={needsReview}
-                isScanning={isScanning}
-                ignoredMap={ignoredMap}
-                showIgnored={showIgnored}
-                setShowIgnored={setShowIgnored}
-                onHighlight={handleHighlight}
-              />
+              {isBlocked ? (
+                <div className="empty-state empty-state--blocked" role="status">
+                  <BlockedStateIcon />
+                  <p className="empty-state__title">This page cannot be scanned</p>
+                  <p className="empty-state__subtitle">
+                    Browser internal pages are not accessible to the scanner. Navigate to a regular
+                    website and re-open the panel.
+                  </p>
+                </div>
+              ) : !isScanning && violations.length === 0 && needsReview.length === 0 ? (
+                <div className="empty-state" role="status">
+                  <EmptyStateIcon />
+                  <p className="empty-state__title">No violations found</p>
+                  <p className="empty-state__subtitle">
+                    Automated checks passed — manual testing is still required.
+                  </p>
+                  <p className="empty-state__note">
+                    Automated checks catch ~30% of issues. Manual testing is still required.
+                  </p>
+                </div>
+              ) : (
+                <ViolationsTab
+                  violations={violations}
+                  needsReview={needsReview}
+                  isScanning={isScanning}
+                  ignoredMap={ignoredMap}
+                  showIgnored={showIgnored}
+                  setShowIgnored={setShowIgnored}
+                  onHighlight={handleHighlight}
+                />
+              )}
             </RecoveryBoundary>
           </section>
 

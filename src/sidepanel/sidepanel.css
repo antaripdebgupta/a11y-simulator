@@ -231,6 +231,25 @@ body {
   max-width: 240px;
 }
 
+.empty-state--blocked .empty-state__title {
+  color: #374151;
+}
+
+.empty-state--blocked .empty-state__subtitle {
+  color: #6b7280;
+  max-width: 280px;
+}
+
+.scan-warning-banner {
+  flex-shrink: 0;
+  padding: 8px 12px;
+  background: #fffbe6;
+  border-bottom: 1px solid #ffe58f;
+  font-size: 11px;
+  font-weight: 500;
+  color: #873800;
+}
+
 .scan-error-banner {
   flex-shrink: 0;
   padding: 8px 12px;

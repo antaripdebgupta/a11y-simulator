@@ -1,0 +1,251 @@
+.onboarding-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.onboarding-card {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 300px;
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 20px 24px;
+  box-shadow:
+    0 20px 25px -5px rgba(0, 0, 0, 0.2),
+    0 8px 10px -6px rgba(0, 0, 0, 0.2);
+  outline: none;
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  box-sizing: border-box;
+  z-index: 10000;
+}
+
+.onboarding-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.onboarding-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #111827;
+  margin: 0;
+  line-height: 1.3;
+}
+
+.onboarding-skip {
+  font-size: 12px;
+  color: #6b7280;
+  background: transparent;
+  border: none;
+  padding: 4px 6px;
+  cursor: pointer;
+  border-radius: 4px;
+  font-weight: 500;
+  transition: color 0.15s;
+}
+
+.onboarding-skip:hover {
+  color: #111827;
+  background: #f3f4f6;
+}
+
+.onboarding-skip:focus-visible,
+.onboarding-back:focus-visible,
+.onboarding-cta:focus-visible,
+.onboarding-dot:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.onboarding-body {
+  font-size: 13px;
+  color: #374151;
+  line-height: 1.6;
+  margin: 8px 0 0 0;
+}
+
+.onboarding-visual {
+  height: 80px;
+  background: #f9fafb;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 12px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 1px solid #e5e7eb;
+  overflow: hidden;
+}
+
+.onboarding-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.onboarding-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d1d5db;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  transition:
+    background-color 0.2s,
+    transform 0.15s;
+}
+
+.onboarding-dot:hover {
+  transform: scale(1.2);
+}
+
+.onboarding-dot--active {
+  background: #3b82f6;
+  transform: scale(1.1);
+}
+
+.onboarding-dot--done {
+  background: #93c5fd;
+}
+
+.onboarding-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16px;
+}
+
+.onboarding-back {
+  font-size: 13px;
+  color: #4b5563;
+  background: transparent;
+  border: none;
+  padding: 6px 10px;
+  cursor: pointer;
+  border-radius: 6px;
+  font-weight: 500;
+  transition: background-color 0.15s;
+}
+
+.onboarding-back:hover {
+  background: #f3f4f6;
+  color: #111827;
+}
+
+.onboarding-cta {
+  font-size: 13px;
+  color: #ffffff;
+  background: #2563eb;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 16px;
+  cursor: pointer;
+  font-weight: 600;
+  transition: background-color 0.15s;
+}
+
+.onboarding-cta:hover {
+  background: #1d4ed8;
+}
+
+.onboarding-content {
+  transition: opacity 0.15s ease;
+  opacity: 1;
+}
+
+.onboarding-content--transitioning {
+  opacity: 0;
+}
+
+/* Specific step visuals */
+.onboarding-severity-grid {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  justify-content: center;
+}
+
+.onboarding-severity-cell {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.onboarding-severity-cell .count {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.onboarding-example-tag {
+  font-size: 10px;
+  color: #9ca3af;
+  margin-top: 4px;
+}
+
+.onboarding-checklist-mock {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.onboarding-checklist-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #374151;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.onboarding-checklist-item input[type='checkbox'] {
+  width: 12px;
+  height: 12px;
+  accent-color: #2563eb;
+  margin: 0;
+  cursor: default;
+}
+
+.onboarding-pills {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+.onboarding-pill {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 12px;
+}
