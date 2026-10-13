@@ -3,6 +3,7 @@ import { MessageType, type Message, type RequestAxeScanPayload } from '../shared
 import { detectComponent, type ComponentInfo } from './component-detector';
 import { getCssPath as generateSelector } from './aria-tree';
 import { buildSyntheticViolation } from '../shared/violation-utils';
+import { isSuspiciousLightOnWhite } from '../shared/utils';
 //import { IS_FIREFOX } from '../shared/platform';
 
 export let isAxeRunning = false;
@@ -326,6 +327,7 @@ export function detectLabelIdMismatches(): Array<{
   return mismatches;
 }
 
+// TODO: consolidate getEffectiveBackground into src/shared/utils.ts
 function getEffectiveBackground(el: Element): string | null {
   try {
     let current: Element | null = el;
@@ -347,7 +349,42 @@ function getEffectiveBackground(el: Element): string | null {
         return htmlBg;
       }
     }
-    return 'rgb(255, 255, 255)';
+
+    // Check 1: computed color-scheme on root and body
+    const rootScheme = document.documentElement
+      ? (window.getComputedStyle(document.documentElement).colorScheme ?? '')
+      : '';
+    const bodyScheme = document.body
+      ? (window.getComputedStyle(document.body).colorScheme ?? '')
+      : '';
+    if (rootScheme.includes('dark') || bodyScheme.includes('dark')) {
+      return '#121212';
+    }
+
+    // Check 2: common data attribute conventions used by component libraries
+    const dataTheme =
+      document.documentElement?.getAttribute('data-theme') ??
+      document.documentElement?.getAttribute('data-color-scheme') ??
+      document.documentElement?.getAttribute('data-mode') ??
+      '';
+    if (dataTheme.toLowerCase().includes('dark')) {
+      return '#121212';
+    }
+
+    // Check 3: class-based dark mode on html or body
+    const rootCls = (document.documentElement?.className ?? '').toLowerCase();
+    const bodyCls = (document.body?.className ?? '').toLowerCase();
+    if (
+      rootCls.includes('dark') ||
+      bodyCls.includes('dark') ||
+      rootCls.includes('theme-dark') ||
+      bodyCls.includes('theme-dark')
+    ) {
+      return '#121212';
+    }
+
+    // Final fallback
+    return '#ffffff';
   } catch {
     // ignore
   }
@@ -355,14 +392,31 @@ function getEffectiveBackground(el: Element): string | null {
 }
 
 function computeContrastRatio(fg: string, bg: string): number {
-  // Parse rgb/rgba string to [r,g,b] 0-255
+  // Parse rgb/rgba string or hex to [r,g,b] 0-255
   const parse = (c: string): [number, number, number] => {
+    if (c.startsWith('#')) {
+      const hex = c.slice(1);
+      if (hex.length === 3) {
+        return [
+          parseInt(hex[0]! + hex[0]!, 16),
+          parseInt(hex[1]! + hex[1]!, 16),
+          parseInt(hex[2]! + hex[2]!, 16),
+        ];
+      }
+      if (hex.length >= 6) {
+        return [
+          parseInt(hex.slice(0, 2), 16),
+          parseInt(hex.slice(2, 4), 16),
+          parseInt(hex.slice(4, 6), 16),
+        ];
+      }
+    }
     const m = c.match(/\d+/g)?.map(Number) ?? [0, 0, 0];
     return [m[0] ?? 0, m[1] ?? 0, m[2] ?? 0];
   };
   const toLinear = (v: number): number => {
     const s = v / 255;
-    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    return s <= 0.04045 ? s / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
   };
   const lum = ([r, g, b]: [number, number, number]): number =>
     0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
@@ -387,11 +441,26 @@ function findMissedContrastElements(existingSelectors: Set<string>): Array<{
     bgColor: string;
     ratio: number;
   }> = [];
+  const uncertainItems: Array<{
+    element: Element;
+    reason: string;
+  }> = [];
   const seenSelectors = new Set<string>();
 
   const pushIfMissed = (el: Element, fg: string, bg: string, selectorOverride?: string) => {
     const ratio = computeContrastRatio(fg, bg);
     if (ratio >= 4.5) return; // passes AA
+
+    // Skip suspected traversal failures — these will surface in Needs Review
+    const bgForCheck = getEffectiveBackground(el) ?? bg;
+    if (isSuspiciousLightOnWhite(fg, bgForCheck, ratio)) {
+      // Add to uncertainItems (already fed to detectUncertainContrast output)
+      uncertainItems.push({
+        element: el,
+        reason: 'Background resolved to white but foreground is near-white — likely dark theme.',
+      });
+      return;
+    }
 
     const selector = selectorOverride || generateSelector(el);
     if (existingSelectors.has(selector) || seenSelectors.has(selector)) return;
@@ -556,6 +625,16 @@ function findMissedContrastElements(existingSelectors: Set<string>): Array<{
 
                   const ratio = computeContrastRatio(fg, bg);
                   if (ratio >= 4.5) return;
+
+                  // Skip suspected traversal failures — these will surface in Needs Review
+                  if (isSuspiciousLightOnWhite(fg, bg, ratio)) {
+                    uncertainItems.push({
+                      element: el,
+                      reason:
+                        'Background resolved to white but foreground is near-white — likely dark theme.',
+                    });
+                    return;
+                  }
 
                   const tag = el.tagName.toLowerCase();
                   const id = (el as HTMLElement).id;

@@ -8,6 +8,8 @@ import {
   contrastRatio,
   type RgbColour,
 } from '../popup/utils/colourMath';
+import { isSuspiciousLightOnWhite } from '../shared/utils';
+export { isSuspiciousLightOnWhite };
 
 export const ROOT_ID = 'a11y-contrast-overlay';
 
@@ -48,8 +50,13 @@ export interface SuggestedFix {
   text: string;
 }
 
+export interface NeedsReviewItem extends ContrastViolationItem {
+  reviewReason?: string;
+}
+
 interface OverlayState {
   violations: ContrastViolationItem[];
+  needsReviewItems?: NeedsReviewItem[];
   boxes: HTMLElement[];
   activeIndex: number;
   pinnedIndex: number;
@@ -258,6 +265,69 @@ export function calculateSuggestedFix(
   };
 }
 
+// TODO: consolidate getEffectiveBackground into src/shared/utils.ts
+export function getEffectiveBackground(el: Element): string {
+  try {
+    let current: Element | null = el;
+    while (current) {
+      const bg = window.getComputedStyle(current).backgroundColor;
+      if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {
+        const alphaMatch = bg.match(
+          /rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)/
+        );
+        if (!alphaMatch || parseFloat(alphaMatch[1]!) >= 0.95) {
+          return bg;
+        }
+      }
+      current = current.parentElement;
+    }
+    if (document.documentElement) {
+      const htmlBg = window.getComputedStyle(document.documentElement).backgroundColor;
+      if (htmlBg && htmlBg !== 'rgba(0, 0, 0, 0)' && htmlBg !== 'transparent') {
+        return htmlBg;
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  // Check 1: computed color-scheme on root and body
+  const rootScheme = document.documentElement
+    ? (window.getComputedStyle(document.documentElement).colorScheme ?? '')
+    : '';
+  const bodyScheme = document.body
+    ? (window.getComputedStyle(document.body).colorScheme ?? '')
+    : '';
+  if (rootScheme.includes('dark') || bodyScheme.includes('dark')) {
+    return '#121212';
+  }
+
+  // Check 2: common data attribute conventions used by component libraries
+  const dataTheme =
+    document.documentElement?.getAttribute('data-theme') ??
+    document.documentElement?.getAttribute('data-color-scheme') ??
+    document.documentElement?.getAttribute('data-mode') ??
+    '';
+  if (dataTheme.toLowerCase().includes('dark')) {
+    return '#121212';
+  }
+
+  // Check 3: class-based dark mode on html or body
+  const rootCls = (document.documentElement?.className ?? '').toLowerCase();
+  const bodyCls = (document.body?.className ?? '').toLowerCase();
+  if (
+    rootCls.includes('dark') ||
+    bodyCls.includes('dark') ||
+    rootCls.includes('theme-dark') ||
+    bodyCls.includes('theme-dark')
+  ) {
+    return '#121212';
+  }
+
+  // Final fallback
+  return '#ffffff';
+}
+
 // DOM Helpers
 function escapeHtml(value: unknown): string {
   return String(value ?? '')
@@ -418,6 +488,7 @@ export class ContrastOverlayInstance {
 
   public state: OverlayState = {
     violations: [],
+    needsReviewItems: [],
     boxes: [],
     activeIndex: -1,
     pinnedIndex: -1,
@@ -882,11 +953,13 @@ export class ContrastOverlayInstance {
 
             const computedStyle = window.getComputedStyle(element);
             const foreground = data.fgColor || data.foreground || computedStyle.color || '#000000';
-            const background =
-              data.bgColor || data.background || computedStyle.backgroundColor || '#ffffff';
+            const background = data.bgColor || data.background || getEffectiveBackground(element);
 
             const reqRatioNum = parseFloat(requiredRatio) || (isAAA ? 7.0 : 4.5);
             const suggestedFix = calculateSuggestedFix(foreground, background, reqRatioNum);
+
+            const contrastRatio =
+              typeof data.contrastRatio === 'number' ? data.contrastRatio : parseFloat(actualRatio);
 
             const newItem: ContrastViolationItem = {
               id: `${violation.id}_${this.state.violations.length}`,
@@ -915,6 +988,23 @@ export class ContrastOverlayInstance {
                 'Color contrast does not meet required threshold.',
               suggestedFix,
             };
+
+            // Guard: move traversal-failure false positives to needs-review
+            if (
+              typeof contrastRatio === 'number' &&
+              !isNaN(contrastRatio) &&
+              isSuspiciousLightOnWhite(foreground, background, contrastRatio)
+            ) {
+              // Do not add an overlay box — route to needs-review instead
+              this.state.needsReviewItems = this.state.needsReviewItems ?? [];
+              this.state.needsReviewItems.push({
+                ...newItem,
+                reviewReason:
+                  'Background could not be determined — element may be on a dark theme. ' +
+                  'Verify contrast manually.',
+              });
+              continue; // skip this.state.violations.push
+            }
 
             this.state.violations.push(newItem);
 
@@ -1132,13 +1222,15 @@ export class ContrastOverlayInstance {
 
         const computedStyle = window.getComputedStyle(element);
         const foreground = data.fgColor || data.foreground || computedStyle.color || '#000000';
-        const background =
-          data.bgColor || data.background || computedStyle.backgroundColor || '#ffffff';
+        const background = data.bgColor || data.background || getEffectiveBackground(element);
 
         const reqRatioNum = parseFloat(requiredRatio) || (isAAA ? 7.0 : 4.5);
         const suggestedFix = calculateSuggestedFix(foreground, background, reqRatioNum);
 
-        items.push({
+        const contrastRatio =
+          typeof data.contrastRatio === 'number' ? data.contrastRatio : parseFloat(actualRatio);
+
+        const item: ContrastViolationItem = {
           id: `${violation.id}_${items.length}`,
           rule: violation.id,
           isAAA,
@@ -1164,7 +1256,26 @@ export class ContrastOverlayInstance {
             violation.description ||
             'Color contrast does not meet required threshold.',
           suggestedFix,
-        });
+        };
+
+        // Guard: move traversal-failure false positives to needs-review
+        if (
+          typeof contrastRatio === 'number' &&
+          !isNaN(contrastRatio) &&
+          isSuspiciousLightOnWhite(foreground, background, contrastRatio)
+        ) {
+          // Do not add an overlay box — route to needs-review instead
+          this.state.needsReviewItems = this.state.needsReviewItems ?? [];
+          this.state.needsReviewItems.push({
+            ...item,
+            reviewReason:
+              'Background could not be determined — element may be on a dark theme. ' +
+              'Verify contrast manually.',
+          });
+          continue; // skip items.push
+        }
+
+        items.push(item);
       }
     }
 
