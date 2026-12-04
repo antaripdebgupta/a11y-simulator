@@ -34,7 +34,7 @@ import { ChecklistTab } from './ChecklistTab';
 import { ScoreTab } from './ScoreTab';
 import { CrawlTab } from './CrawlTab';
 
-type ActiveTab = 'violations' | 'aria-tree' | 'checklist' | 'score' | 'crawl';
+type ActiveTab = 'violations' | 'aria-tree' | 'score' | 'crawl' | 'checklist';
 
 const MAX_HISTORY_PER_URL = 10;
 
@@ -369,11 +369,12 @@ export const SidePanel: React.FC = () => {
   const displayCount = isBlocked ? 0 : (liveCount ?? wcagTotalCount);
   const countBadgeColor = badgeColor(displayCount, isBlocked);
 
-  const handleHighlight = useCallback(async (selector: string): Promise<void> => {
+  const handleHighlight = useCallback(async (selector: string | string[]): Promise<void> => {
     try {
+      const payload = Array.isArray(selector) ? { selectors: selector } : { selector };
       await sendToActiveTab({
         type: MessageType.HIGHLIGHT_ELEMENT,
-        payload: { selector },
+        payload,
       });
     } catch (err) {
       console.error('[SidePanel] Highlight failed:', err);
@@ -428,7 +429,7 @@ export const SidePanel: React.FC = () => {
             }}
             className="sidepanel__subtitle"
           >
-            Automated checks detect ~30–40% of WCAG issues. Use with manual testing.
+            Automated checks detect ~30% of WCAG issues. Use with manual testing.
           </p>
         </header>
 
@@ -475,20 +476,6 @@ export const SidePanel: React.FC = () => {
               ARIA Tree
             </button>
             <button
-              className={`sidepanel__tab${activeTab === 'checklist' ? ' sidepanel__tab--active' : ''}`}
-              role="tab"
-              aria-selected={activeTab === 'checklist'}
-              aria-controls="panel-checklist"
-              id="tab-checklist"
-              onClick={() => setActiveTab('checklist')}
-              type="button"
-            >
-              Checklist
-              <span className="tab-badge tab-badge--blue">
-                {checklistDoneCount}/{CHECKLIST_ITEMS.length}
-              </span>
-            </button>
-            <button
               className={`sidepanel__tab${activeTab === 'score' ? ' sidepanel__tab--active' : ''}`}
               role="tab"
               aria-selected={activeTab === 'score'}
@@ -509,6 +496,20 @@ export const SidePanel: React.FC = () => {
               type="button"
             >
               Crawl
+            </button>
+            <button
+              className={`sidepanel__tab${activeTab === 'checklist' ? ' sidepanel__tab--active' : ''}`}
+              role="tab"
+              aria-selected={activeTab === 'checklist'}
+              aria-controls="panel-checklist"
+              id="tab-checklist"
+              onClick={() => setActiveTab('checklist')}
+              type="button"
+            >
+              Checklist
+              <span className="tab-badge tab-badge--blue">
+                {checklistDoneCount}/{CHECKLIST_ITEMS.length}
+              </span>
             </button>
           </nav>
 

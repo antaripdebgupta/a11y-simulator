@@ -275,6 +275,7 @@ interface FeatureConfig {
   Icon: React.FC;
   name: string;
   description: string;
+  disabled?: boolean;
 }
 
 const WCAG_FEATURE: FeatureConfig = {
@@ -334,6 +335,7 @@ const FEATURES: FeatureConfig[] = [
     Icon: ReadingOrderIcon,
     name: 'Reading Order',
     description: 'Highlight DOM vs visual order mismatches',
+    disabled: true,
   },
 ];
 
@@ -1010,6 +1012,18 @@ export const Popup: React.FC = () => {
                           <div className="feature-text">
                             <span id={nameId} className="feature-name">
                               {feature.name}
+                              {feature.disabled && (
+                                <span
+                                  style={{
+                                    fontSize: '10px',
+                                    marginLeft: '6px',
+                                    opacity: 0.7,
+                                    color: 'red',
+                                  }}
+                                >
+                                  Coming soon
+                                </span>
+                              )}
                             </span>
                             <span id={descId} className="feature-desc toggle-description">
                               {feature.description}
@@ -1022,6 +1036,7 @@ export const Popup: React.FC = () => {
                             onChange={() => void handleToggle(feature, isOn)}
                             label={`Toggle ${feature.name}`}
                             describedBy={descId}
+                            disabled={!!feature.disabled}
                           />
                         </div>
                       </div>

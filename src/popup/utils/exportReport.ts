@@ -862,7 +862,7 @@ export function exportAsMarkdown(
   md +=
     `> Score formula: 100 − (${counts.critical}×10 + ${counts.serious}×5 + ` +
     `${counts.moderate}×2 + ${counts.minor}×1) = ${score}\n` +
-    `> This score covers automated checks only (~30–40% of WCAG issues).\n\n`;
+    `> This score covers automated checks only (~30% of WCAG issues).\n\n`;
   md += `---\n`;
 
   const renderTable = (title: string, list: Violation[]) => {

@@ -19,7 +19,7 @@ export const ScoreBadge: React.FC<ScoreBadgeProps> = ({ counts, size = 'md' }) =
       className={`score-badge score-badge--${size}`}
       role="img"
       aria-label={`Accessibility score: ${score} out of 100, grade ${grade} — ${label}`}
-      title="Score is based on automated checks only (~30–40% of WCAG issues). A score of 100 does not mean the page is fully accessible."
+      title="Score is based on automated checks only (~30% of WCAG issues). A score of 100 does not mean the page is fully accessible."
     >
       <svg width={dim} height={dim} viewBox={`0 0 ${dim} ${dim}`} aria-hidden="true">
         {/* Track */}

@@ -5,6 +5,7 @@ interface ToggleSwitchProps {
   onChange: () => void;
   label: string;
   describedBy?: string;
+  disabled?: boolean;
 }
 
 export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
@@ -12,6 +13,7 @@ export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
   onChange,
   label,
   describedBy,
+  disabled,
 }) => {
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -34,6 +36,8 @@ export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
       className="toggle-switch"
       onClick={onChange}
       onKeyDown={handleKeyDown}
+      disabled={disabled}
+      style={disabled ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
     >
       <span className={`toggle-track${checked ? ' toggle-track--on' : ''}`} aria-hidden="true" />
       <span className={`toggle-knob${checked ? ' toggle-knob--on' : ''}`} aria-hidden="true" />

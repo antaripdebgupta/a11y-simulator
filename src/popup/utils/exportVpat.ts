@@ -2067,7 +2067,7 @@ export function exportVpat(
       <section class="disclaimer-section">
         <span class="disclaimer-icon" aria-hidden="true">⚠</span>
         <div>
-          Automated tools detect approximately 30–40% of WCAG issues.
+          Automated tools detect approximately 30% of WCAG issues.
           This report does not constitute a legal conformance claim.
           Supplement with manual testing using assistive technologies.
         </div>

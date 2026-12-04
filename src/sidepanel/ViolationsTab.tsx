@@ -153,23 +153,62 @@ const isViolationIgnored = (violation: Result, ignoredMap: Record<string, string
   return ignoredMap[firstSelector]?.includes(ruleId) ?? false;
 };
 
-const UTILITY_CLASS_RE =
-  /^(flex|grid|block|inline|hidden|relative|absolute|fixed|overflow|opacity|ease|duration|transition|rounded|border|text|font|bg|p-|m-|w-|h-|gap|items|justify|z-)/;
+interface SectionGroup {
+  sectionLabel: string;
+  violations: Result[];
+  nodeCount: number;
+  worstImpact: string;
+  selectors: string[];
+  impactCounts: { critical: number; serious: number; moderate: number; minor: number };
+}
 
-const MAX_SELECTORS_PER_GROUP = 5;
+const getSectionLabel = (selector: string): string => {
+  const lower = selector.toLowerCase();
 
-const getSelectorGroupKey = (selector: string): string => {
-  const classNames = [...selector.matchAll(/\.([A-Za-z0-9_-]+)/g)]
-    .map((m) => m[1])
-    .filter((v): v is string => typeof v === 'string');
-  const meaningfulClass = classNames.find(
-    (v) => /[A-Za-z]/.test(v) && v.length > 3 && !UTILITY_CLASS_RE.test(v)
-  );
-  if (meaningfulClass) return `.${meaningfulClass}`;
-  if (classNames.length > 0) return `.${classNames[0]}`;
-  const tagMatch = selector.match(/(^|[\s>+~])([a-zA-Z][a-zA-Z0-9-]*)/);
-  if (tagMatch?.[2]) return tagMatch[2];
-  return 'Other selectors';
+  if (/(?:^|[\s>+~])nav(?:\b|[.#[:]|$)/.test(lower)) return 'Navigation';
+  if (/(?:^|[\s>+~])header(?:\b|[.#[:]|$)/.test(lower)) return 'Navigation';
+  if (/(?:^|[\s>+~])footer(?:\b|[.#[:]|$)/.test(lower)) return 'Navigation';
+  if (/(?:^|[\s>+~])main(?:\b|[.#[:]|$)/.test(lower)) return 'Navigation';
+  if (/(?:^|[\s>+~])aside(?:\b|[.#[:]|$)/.test(lower)) return 'Navigation';
+
+  if (/\[role=["']?(navigation|banner|contentinfo|complementary)["']?]/.test(lower))
+    return 'Navigation';
+  if (/\[role=["']?(search|form)["']?]/.test(lower)) return 'Form Controls';
+
+  if (/#(nav|menu|header|footer|sidebar|main-nav)/i.test(selector)) return 'Navigation';
+  if (/#(search|login|signup|contact|form)/i.test(selector)) return 'Form Controls';
+
+  const tag = lower.match(/(?:^|[\s>+~])([a-z][a-z0-9-]*)(?:\b|[.#[:]|$)/)?.[1] ?? '';
+
+  if (
+    [
+      'input',
+      'select',
+      'textarea',
+      'button',
+      'fieldset',
+      'label',
+      'output',
+      'datalist',
+      'optgroup',
+      'option',
+    ].includes(tag)
+  )
+    return 'Form Controls';
+  if (tag === 'a') return 'Links';
+  if (['img', 'figure', 'picture', 'svg', 'canvas'].includes(tag)) return 'Images';
+  if (['video', 'audio', 'track', 'source'].includes(tag)) return 'Media';
+  if (
+    ['table', 'th', 'td', 'tr', 'thead', 'tbody', 'tfoot', 'caption', 'col', 'colgroup'].includes(
+      tag
+    )
+  )
+    return 'Tables';
+  if (['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(tag)) return 'Headings';
+  if (['iframe', 'embed', 'object'].includes(tag)) return 'Embedded Content';
+  if (['html', 'body'].includes(tag)) return 'Page Root';
+
+  return 'Other';
 };
 
 export interface ViolationsTabProps {
@@ -179,7 +218,7 @@ export interface ViolationsTabProps {
   ignoredMap: Record<string, string[]>;
   showIgnored: boolean;
   setShowIgnored: (show: boolean) => void;
-  onHighlight: (selector: string) => Promise<void>;
+  onHighlight: (selector: string | string[]) => Promise<void>;
 }
 
 export const ViolationsTab: React.FC<ViolationsTabProps> = ({
@@ -194,16 +233,9 @@ export const ViolationsTab: React.FC<ViolationsTabProps> = ({
   const [impactFilter, setImpactFilter] = useState<ImpactFilter>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [groupMode, setGroupMode] = useState<GroupMode>('rule');
-  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
-  const [selectorFilter, setSelectorFilter] = useState<string>('all');
-
-  const toggleGroup = (key: string) => {
-    setExpandedGroups((prev) => {
-      const next = new Set(prev);
-      next.has(key) ? next.delete(key) : next.add(key);
-      return next;
-    });
-  };
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set());
+  const [expandedRules, setExpandedRules] = useState<Set<string>>(new Set());
+  const [sectionFilter, setSectionFilter] = useState<string>('all');
 
   const [visibleViolations, ignoredViolationsList] = useMemo((): [Result[], Result[]] => {
     const visible: Result[] = [];
@@ -249,10 +281,6 @@ export const ViolationsTab: React.FC<ViolationsTabProps> = ({
       return matchImpact && matchSearch;
     });
   }, [visibleViolations, needsReview, impactFilter, searchQuery]);
-
-  useEffect(() => {
-    setSelectorFilter('all');
-  }, [filteredViolations]);
 
   /** Violations grouped by WCAG criterion tag, each group sorted by impact. */
   const groupedViolations = useMemo((): Map<string, Result[]> => {
@@ -337,36 +365,71 @@ export const ViolationsTab: React.FC<ViolationsTabProps> = ({
     [componentGroups]
   );
 
-  const unknownSelectorGroups = useMemo(() => {
-    if (!isAllUnknownComponents) return [] as { key: string; selectors: string[] }[];
+  // Semantic section groups — used when no framework components are detected
+  const sectionGroups = useMemo((): SectionGroup[] => {
+    if (!isAllUnknownComponents) return [];
 
-    const selectorMap = new Map<string, Set<string>>();
+    const map = new Map<string, SectionGroup>();
 
     for (const violation of filteredViolations) {
       for (const node of violation.nodes ?? []) {
         const selector = resolveSelector(node.target);
         if (!selector) continue;
-        const key = getSelectorGroupKey(selector);
-        const bucket = selectorMap.get(key) ?? new Set<string>();
-        bucket.add(selector);
-        selectorMap.set(key, bucket);
+        const label = getSectionLabel(selector);
+
+        if (!map.has(label)) {
+          map.set(label, {
+            sectionLabel: label,
+            violations: [],
+            nodeCount: 0,
+            worstImpact: 'minor',
+            selectors: [],
+            impactCounts: { critical: 0, serious: 0, moderate: 0, minor: 0 },
+          });
+        }
+
+        const group = map.get(label)!;
+        group.nodeCount++;
+        const imp = (violation.impact ?? 'minor') as keyof SectionGroup['impactCounts'];
+        if (imp in group.impactCounts) group.impactCounts[imp]++;
+
+        if (!group.selectors.includes(selector)) {
+          group.selectors.push(selector);
+        }
+
+        if (!group.violations.find((v) => v.id === violation.id)) {
+          group.violations.push(violation);
+        }
+
+        const currentIdx = IMPACT_ORDER.indexOf(group.worstImpact);
+        const newIdx = IMPACT_ORDER.indexOf(violation.impact ?? 'minor');
+        if (newIdx >= 0 && newIdx < currentIdx) {
+          group.worstImpact = violation.impact ?? 'minor';
+        }
       }
     }
 
-    return [...selectorMap.entries()]
-      .map(([key, selectors]) => ({ key, selectors: [...selectors].sort() }))
-      .sort((a, b) => {
-        if (a.key === 'Other selectors') return 1;
-        if (b.key === 'Other selectors') return -1;
-        return a.key.localeCompare(b.key);
-      });
+    return [...map.values()].sort((a, b) => {
+      if (a.sectionLabel === 'Other') return 1;
+      if (b.sectionLabel === 'Other') return -1;
+      const impactDiff = IMPACT_ORDER.indexOf(a.worstImpact) - IMPACT_ORDER.indexOf(b.worstImpact);
+      if (impactDiff !== 0) return impactDiff;
+      return b.nodeCount - a.nodeCount;
+    });
   }, [filteredViolations, isAllUnknownComponents]);
 
-  const visibleSelectorGroups = useMemo(() => {
-    return selectorFilter === 'all'
-      ? unknownSelectorGroups
-      : unknownSelectorGroups.filter((g) => g.key === selectorFilter);
-  }, [unknownSelectorGroups, selectorFilter]);
+  useEffect(() => {
+    if (sectionGroups.length === 0) return;
+    setExpandedSections(
+      new Set(
+        sectionGroups
+          .filter((g) => g.worstImpact === 'critical' || g.worstImpact === 'serious')
+          .map((g) => g.sectionLabel)
+      )
+    );
+    setExpandedRules(new Set());
+    setSectionFilter('all');
+  }, [sectionGroups.length]);
 
   const { visibleWcag, visibleBp } = useMemo(() => {
     const { wcag, bp } = splitViolations(visibleViolations);
@@ -502,87 +565,224 @@ export const ViolationsTab: React.FC<ViolationsTabProps> = ({
           ))
         ) : !isScanning && groupMode === 'component' && componentGroups ? (
           isAllUnknownComponents ? (
-            <div className="component-detection-failed-view">
-              {isAllUnknownComponents && unknownSelectorGroups.length > 1 && (
-                <div
-                  className="selector-filter-bar"
-                  role="group"
-                  aria-label="Filter by selector group"
-                >
+            <div className="section-groups-view">
+              {/* Info notice */}
+              <div className="sgv-notice" role="note">
+                No React / Vue / Angular components detected on this page. Violations are grouped by{' '}
+                <strong>page section</strong>.
+              </div>
+
+              {/* Section filter pills */}
+              {sectionGroups.length > 1 && (
+                <div className="sgv-pills" role="group" aria-label="Filter by section">
                   <button
-                    className={`selector-filter-pill ${selectorFilter === 'all' ? 'active' : ''}`}
-                    onClick={() => setSelectorFilter('all')}
+                    className={`sgv-pill ${sectionFilter === 'all' ? 'sgv-pill--active' : ''}`}
+                    onClick={() => setSectionFilter('all')}
                     type="button"
                   >
-                    All ({unknownSelectorGroups.reduce((n, g) => n + g.selectors.length, 0)})
+                    All
+                    <span className="sgv-pill__count">
+                      {sectionGroups.reduce((n, g) => n + g.nodeCount, 0)}
+                    </span>
                   </button>
-                  {unknownSelectorGroups.map((g) => (
+                  {sectionGroups.map((g) => (
                     <button
-                      key={g.key}
-                      className={`selector-filter-pill ${selectorFilter === g.key ? 'active' : ''}`}
-                      onClick={() => setSelectorFilter(g.key)}
+                      key={g.sectionLabel}
+                      className={`sgv-pill ${sectionFilter === g.sectionLabel ? 'sgv-pill--active' : ''}`}
+                      onClick={() => setSectionFilter(g.sectionLabel)}
                       type="button"
                     >
-                      {g.key} ({g.selectors.length})
+                      {g.sectionLabel}
+                      <span className="sgv-pill__count">{g.nodeCount}</span>
                     </button>
                   ))}
                 </div>
               )}
 
-              <div className="selector-group-list">
-                {visibleSelectorGroups.map((group) => {
-                  const isExpanded = expandedGroups.has(group.key);
-                  const visibleSelectors = isExpanded
-                    ? group.selectors
-                    : group.selectors.slice(0, MAX_SELECTORS_PER_GROUP - 1);
-                  const remaining = group.selectors.length - visibleSelectors.length;
+              {/* Empty state */}
+              {sectionGroups.length === 0 && (
+                <p className="sgv-empty">No violations match the current filter.</p>
+              )}
+
+              {/* Section cards */}
+              {sectionGroups
+                .filter((g) => sectionFilter === 'all' || g.sectionLabel === sectionFilter)
+                .map((group) => {
+                  const isExpanded = expandedSections.has(group.sectionLabel);
+                  const totalImpact =
+                    group.impactCounts.critical +
+                    group.impactCounts.serious +
+                    group.impactCounts.moderate +
+                    group.impactCounts.minor;
 
                   return (
-                    <section key={group.key} className="selector-group">
-                      <h3 className="selector-group__heading">{group.key}</h3>
-                      <ul className="selector-group__items">
-                        {visibleSelectors.map((selector) => (
-                          <li key={selector} className="selector-group__item">
-                            <code className="selector-group__selector" title={selector}>
-                              {selector}
-                            </code>
-                            <button
-                              className="selector-group__highlight-btn"
-                              onClick={() => void onHighlight(selector)}
-                              type="button"
-                              aria-label={`Highlight selector ${selector}`}
-                            >
-                              Highlight
-                            </button>
-                          </li>
-                        ))}
-                        {remaining > 0 && (
-                          <li className="selector-group__overflow">
-                            <button
-                              className="selector-group__show-more-btn"
-                              onClick={() => toggleGroup(group.key)}
-                              type="button"
-                            >
-                              + {remaining} more selectors
-                            </button>
-                          </li>
+                    <section key={group.sectionLabel} className="sgv-card">
+                      {/* Collapsible header */}
+                      <button
+                        className="sgv-card__header"
+                        onClick={() =>
+                          setExpandedSections((prev) => {
+                            const next = new Set(prev);
+                            next.has(group.sectionLabel)
+                              ? next.delete(group.sectionLabel)
+                              : next.add(group.sectionLabel);
+                            return next;
+                          })
+                        }
+                        aria-expanded={isExpanded}
+                        type="button"
+                      >
+                        <div className="sgv-card__title-row">
+                          <span className={`sev-tag sev-tag--${group.worstImpact}`}>
+                            {group.worstImpact}
+                          </span>
+                          <span className="sgv-card__label">{group.sectionLabel}</span>
+                          <span className="sgv-card__meta">
+                            {group.violations.length} rule{group.violations.length !== 1 ? 's' : ''}
+                            {' · '}
+                            {group.nodeCount} element{group.nodeCount !== 1 ? 's' : ''}
+                          </span>
+                          <span className="sgv-card__chevron" aria-hidden="true">
+                            {isExpanded ? '▾' : '▸'}
+                          </span>
+                        </div>
+
+                        {/* Severity distribution bar */}
+                        {totalImpact > 0 && (
+                          <div className="sgv-card__sev-bar" aria-hidden="true">
+                            {group.impactCounts.critical > 0 && (
+                              <span
+                                className="sgv-sev-seg sgv-sev-seg--critical"
+                                style={{ flex: group.impactCounts.critical }}
+                                title={`${group.impactCounts.critical} critical`}
+                              />
+                            )}
+                            {group.impactCounts.serious > 0 && (
+                              <span
+                                className="sgv-sev-seg sgv-sev-seg--serious"
+                                style={{ flex: group.impactCounts.serious }}
+                                title={`${group.impactCounts.serious} serious`}
+                              />
+                            )}
+                            {group.impactCounts.moderate > 0 && (
+                              <span
+                                className="sgv-sev-seg sgv-sev-seg--moderate"
+                                style={{ flex: group.impactCounts.moderate }}
+                                title={`${group.impactCounts.moderate} moderate`}
+                              />
+                            )}
+                            {group.impactCounts.minor > 0 && (
+                              <span
+                                className="sgv-sev-seg sgv-sev-seg--minor"
+                                style={{ flex: group.impactCounts.minor }}
+                                title={`${group.impactCounts.minor} minor`}
+                              />
+                            )}
+                          </div>
                         )}
-                        {isExpanded && group.selectors.length > MAX_SELECTORS_PER_GROUP && (
-                          <li className="selector-group__overflow">
-                            <button
-                              className="selector-group__show-more-btn"
-                              onClick={() => toggleGroup(group.key)}
-                              type="button"
-                            >
-                              Show less ▲
-                            </button>
-                          </li>
-                        )}
-                      </ul>
+                      </button>
+
+                      {/* Expanded body */}
+                      {isExpanded && (
+                        <div className="sgv-card__body">
+                          {/* Highlight all */}
+                          {group.selectors.length > 1 && (
+                            <div className="sgv-card__actions">
+                              <button
+                                className="sgv-card__highlight-all-btn"
+                                onClick={() => void onHighlight(group.selectors)}
+                                type="button"
+                              >
+                                Highlight all {group.nodeCount} element
+                                {group.nodeCount !== 1 ? 's' : ''}
+                              </button>
+                            </div>
+                          )}
+
+                          {/* Rules list */}
+                          {group.violations.sort(sortByImpact).map((v) => {
+                            const ruleKey = `${group.sectionLabel}::${v.id}`;
+                            const ruleSelectors = group.selectors.filter((sel) =>
+                              v.nodes.some((n) => resolveSelector(n.target) === sel)
+                            );
+                            const isRuleExpanded = expandedRules.has(ruleKey);
+                            const visibleSelectors = isRuleExpanded
+                              ? ruleSelectors
+                              : ruleSelectors.slice(0, 3);
+                            const hiddenCount = ruleSelectors.length - 3;
+
+                            return (
+                              <div key={v.id} className="sgv-rule">
+                                <div className="sgv-rule__header">
+                                  <span className={`sev-tag sev-tag--${v.impact ?? 'minor'}`}>
+                                    {v.impact ?? 'minor'}
+                                  </span>
+                                  <code className="sgv-rule__id">{v.id}</code>
+                                  <a
+                                    href={v.helpUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="sgv-rule__learn"
+                                    onClick={(e) => e.stopPropagation()}
+                                    aria-label={`Learn more about ${v.id}`}
+                                  >
+                                    Learn more
+                                  </a>
+                                </div>
+                                <p className="sgv-rule__desc">{v.help}</p>
+
+                                <div className="sgv-rule__selectors">
+                                  {visibleSelectors.map((sel) => (
+                                    <div key={sel} className="sgv-sel-row">
+                                      <code className="sgv-sel-row__code" title={sel}>
+                                        {sel.length > 60 ? sel.slice(0, 59) + '…' : sel}
+                                      </code>
+                                      <button
+                                        className="sgv-sel-row__btn"
+                                        onClick={() => void onHighlight(sel)}
+                                        type="button"
+                                        aria-label={`Highlight ${sel}`}
+                                      >
+                                        Highlight
+                                      </button>
+                                    </div>
+                                  ))}
+
+                                  {!isRuleExpanded && hiddenCount > 0 && (
+                                    <button
+                                      className="sgv-rule__show-more"
+                                      onClick={() =>
+                                        setExpandedRules((prev) => new Set([...prev, ruleKey]))
+                                      }
+                                      type="button"
+                                    >
+                                      Show {hiddenCount} more element{hiddenCount !== 1 ? 's' : ''}
+                                    </button>
+                                  )}
+                                  {isRuleExpanded && ruleSelectors.length > 3 && (
+                                    <button
+                                      className="sgv-rule__show-more"
+                                      onClick={() =>
+                                        setExpandedRules((prev) => {
+                                          const next = new Set(prev);
+                                          next.delete(ruleKey);
+                                          return next;
+                                        })
+                                      }
+                                      type="button"
+                                    >
+                                      Show less
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </section>
                   );
                 })}
-              </div>
             </div>
           ) : (
             <div className="component-groups">

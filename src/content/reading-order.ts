@@ -132,24 +132,7 @@ export class ReadingOrderOverlay {
   private debounceTimeout: ReturnType<typeof setTimeout> | null = null;
 
   enable(): void {
-    if (this.active) {
-      this.render();
-      return;
-    }
-
-    this.active = true;
-
-    const handleScrollOrResize = () => {
-      this.handleScroll();
-    };
-
-    this.scrollRef = handleScrollOrResize;
-    this.resizeRef = handleScrollOrResize;
-
-    window.addEventListener('scroll', this.scrollRef, { passive: true });
-    window.addEventListener('resize', this.resizeRef, { passive: true });
-
-    this.render();
+    // Coming soon — feature disabled
   }
 
   disable(): void {

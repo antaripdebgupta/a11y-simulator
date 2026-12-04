@@ -40,7 +40,7 @@ describe('OnboardingOverlay', () => {
     });
 
     expect(screen.getByText('Complete the manual checklist')).toBeInTheDocument();
-    expect(screen.getByText(/Automated tools catch 30–40% of WCAG issues/i)).toBeInTheDocument();
+    expect(screen.getByText(/Automated tools catch 30% of WCAG issues/i)).toBeInTheDocument();
     expect(screen.getByText('Keyboard navigation works without trap')).toBeInTheDocument();
     expect(screen.getByText('← Back')).toBeInTheDocument();
   });

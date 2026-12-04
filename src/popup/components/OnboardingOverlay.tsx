@@ -14,7 +14,7 @@ const STEP_TITLES = [
 
 const STEP_BODIES = [
   'Click the scan button or enable Auto-scan in settings. A11y Simulator runs axe-core plus 20+ custom rules and shows violations grouped by severity — Critical, Serious, Moderate, Minor.',
-  'Automated tools catch 30–40% of WCAG issues. Open the full report and use the 33-item checklist to verify focus management, forms, motion, and cognitive load — the things axe-core cannot test.',
+  'Automated tools catch ~30% of WCAG issues. Open the full report and use the 33-item checklist to verify focus management, forms, motion, and cognitive load — the things axe-core cannot test.',
   'Download your findings as JSON, CSV, or Markdown for tickets and design handoffs. Use the Contrast Overlay and Annotation Mode to create screenshots for design review.',
 ] as const;
 

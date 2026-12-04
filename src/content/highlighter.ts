@@ -10,10 +10,14 @@ const pulsedElements = new Set<HTMLElement>();
 let highlightTimeout: ReturnType<typeof setTimeout> | null = null;
 let pulseTimeout: ReturnType<typeof setTimeout> | null = null;
 
+const stripPseudo = (selector: string): string =>
+  selector.replace(/:{1,2}[a-zA-Z-]+(\([^)]*\))?/g, '').trim();
+
 const isValidSelector = (selector: string): boolean => {
-  if (!selector.trim()) return false;
+  const stripped = stripPseudo(selector);
+  if (!stripped) return false;
   try {
-    document.createDocumentFragment().querySelector(selector);
+    document.createDocumentFragment().querySelector(stripped);
     return true;
   } catch {
     return false;
@@ -166,7 +170,7 @@ export const initHighlighter = (): void => {
       }
 
       const targetElements = validSelectors
-        .map((sel) => document.querySelector<HTMLElement>(sel))
+        .map((sel) => document.querySelector<HTMLElement>(stripPseudo(sel)))
         .filter((el): el is HTMLElement => el !== null);
 
       // Determine alreadyHighlighted state
