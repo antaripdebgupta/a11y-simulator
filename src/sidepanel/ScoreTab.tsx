@@ -62,8 +62,8 @@ export const ScoreTab: React.FC<ScoreTabProps> = ({ counts, scanHistory, scoreDe
           </tbody>
         </table>
         <p className="score-tab__note">
-          Score is based on automated checks only (~30 of WCAG issues). A score of 100 does not mean
-          the page is fully accessible.
+          Score is based on automated checks only (~30% of WCAG issues). A score of 100 does not
+          mean the page is fully accessible.
         </p>
       </div>
 

@@ -40,7 +40,8 @@ const hasFocusStyle = (el: HTMLElement): boolean => {
   }
 
   // 2. Clone comparison to detect custom :focus styles (e.g. box-shadow rings, border/background changes)
-  const clone = el.cloneNode(true) as HTMLElement;
+  const clone = el.cloneNode(false) as HTMLElement;
+  clone.setAttribute('data-a11y-simulator', 'clone');
 
   clone.style.setProperty('position', 'absolute', 'important');
   clone.style.setProperty('top', '-9999px', 'important');

@@ -111,6 +111,10 @@ interface KeyboardModeBridgeResponse {
 }
 
 const RESCAN_DEBOUNCE_MS = 500;
+const MIN_RESCAN_GAP_MS = 4000;
+let _lastScanFinishedAt = 0;
+const nextRescanDelay = (): number =>
+  Math.max(RESCAN_DEBOUNCE_MS, _lastScanFinishedAt + MIN_RESCAN_GAP_MS - Date.now());
 const OBSERVED_ATTRIBUTES = [
   'role',
   'aria-label',
@@ -143,7 +147,6 @@ function onReady(fn: () => void): void {
 }
 
 let _scanGeneration = 0;
-let _lastReportedCount: number | null = null;
 let _scanRunning = false;
 
 // Performance: only run scans when user has explicitly engaged with the extension
@@ -298,16 +301,7 @@ const sendViolationCount = (count: number, generation: number): void => {
 
   const safeCount = Math.max(0, Math.trunc(count));
 
-  if (safeCount === 0 && _lastReportedCount !== null && _lastReportedCount > 0) {
-    console.debug(
-      '[Content Script] Suppressing intermediate 0-count (last reported:',
-      _lastReportedCount,
-      ')'
-    );
-    return;
-  }
-
-  _lastReportedCount = safeCount;
+  // A 0 count is trusted: stale scans are already discarded via the generation check above.
 
   const payload: ViolationCountPayload = { count: safeCount };
   const message: Message<ViolationCountPayload> = {
@@ -353,6 +347,7 @@ const runAndReportScan = async (): Promise<void> => {
     sendViolationCount(violations.length, gen);
   } finally {
     _scanRunning = false;
+    _lastScanFinishedAt = Date.now();
   }
 };
 
@@ -369,7 +364,7 @@ const scheduleRescan = (): void => {
     if (_mediaPlaying) return; // Re-check after debounce
     console.debug('[Content Script] Debounce timer fired, running scan');
     void runAndReportScan();
-  }, RESCAN_DEBOUNCE_MS);
+  }, nextRescanDelay());
 };
 
 // All extension-injected elements use this prefix on their id attribute
@@ -501,7 +496,7 @@ export const startPostLoadMutationObserver = (): void => {
             /* ignore */
           }
         });
-      }, 500);
+      }, nextRescanDelay());
     }
   });
 
@@ -1200,10 +1195,15 @@ const init = (): void => {
   console.debug('[Content Script] Initialization complete');
 };
 
-if (document.readyState === 'loading') {
-  console.debug('[Content Script] DOM still loading, waiting for DOMContentLoaded');
-  document.addEventListener('DOMContentLoaded', init, { once: true });
-} else {
-  console.debug('[Content Script] DOM already loaded, initializing immediately');
-  init();
+// Guard against repeated injection (e.g. crawler fallback executeScript)
+const _g = globalThis as { __a11ySimLoaded?: boolean };
+if (!_g.__a11ySimLoaded) {
+  _g.__a11ySimLoaded = true;
+  if (document.readyState === 'loading') {
+    console.debug('[Content Script] DOM still loading, waiting for DOMContentLoaded');
+    document.addEventListener('DOMContentLoaded', init, { once: true });
+  } else {
+    console.debug('[Content Script] DOM already loaded, initializing immediately');
+    init();
+  }
 }

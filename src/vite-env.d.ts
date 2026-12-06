@@ -20,3 +20,4 @@ declare namespace browser {
     function isOpen(details: { windowId?: number }): Promise<boolean>;
   }
 }
+declare const __AXE_VERSION__: string;

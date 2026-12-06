@@ -672,15 +672,38 @@ const getCompositeItems = (el: HTMLElement): HTMLElement[] | null => {
   );
 };
 
+const NON_TEXT_INPUT_TYPES = [
+  'button',
+  'submit',
+  'reset',
+  'checkbox',
+  'radio',
+  'image',
+  'file',
+  'color',
+  'range',
+];
+
+const usesNativeKeys = (el: HTMLElement | null): boolean => {
+  if (!el) return false;
+  if (el.isContentEditable) return true;
+  const tag = el.tagName.toLowerCase();
+  if (tag === 'textarea' || tag === 'select') return true;
+  if (tag === 'input') {
+    return !NON_TEXT_INPUT_TYPES.includes((el as HTMLInputElement).type);
+  }
+  return false;
+};
+
 const handleEnter = (keyEvent: KeyboardEvent, active: HTMLElement | null): void => {
-  if (!active) return;
+  if (!active || usesNativeKeys(active)) return;
   if (isLinkEl(active)) return; // let native link activation pass through
   keyEvent.preventDefault();
   active.click(); // fires detail === 0 → passes through the mouse blocker
 };
 
 const handleSpace = (keyEvent: KeyboardEvent, active: HTMLElement | null): void => {
-  if (!active) return;
+  if (!active || usesNativeKeys(active)) return;
   keyEvent.preventDefault(); // always stop scroll
 
   if (isCheckboxEl(active)) {

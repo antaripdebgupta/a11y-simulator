@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React from 'react';
 
 interface ToggleSwitchProps {
   checked: boolean;
@@ -15,17 +15,9 @@ export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
   describedBy,
   disabled,
 }) => {
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLButtonElement>) => {
-      // space and enter both activate a switch per ARIA authoring guide
-      if (e.key === ' ' || e.key === 'Enter') {
-        e.preventDefault();
-        onChange();
-      }
-    },
-    [onChange]
-  );
-
+  // No custom onKeyDown: a native <button> already activates on Enter and Space.
+  // A manual handler caused a double toggle on Space in Firefox, which fires
+  // `click` on keyup even when keydown was prevented.
   return (
     <button
       type="button"
@@ -35,7 +27,6 @@ export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
       aria-describedby={describedBy}
       className="toggle-switch"
       onClick={onChange}
-      onKeyDown={handleKeyDown}
       disabled={disabled}
       style={disabled ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
     >

@@ -519,7 +519,7 @@ export const ViolationsTab: React.FC<ViolationsTabProps> = ({
       {showIgnored && ignoredViolationsList.length > 0 && (
         <div className="ignored-list">
           {ignoredViolationsList.map((v) => (
-            <ViolationCard key={v.id} violation={v} />
+            <ViolationCard key={v.id} violation={v} isIgnored={isViolationIgnored(v, ignoredMap)} />
           ))}
         </div>
       )}
@@ -561,7 +561,12 @@ export const ViolationsTab: React.FC<ViolationsTabProps> = ({
         {/* Grouped violation cards — by-rule or by-component */}
         {!isScanning && impactFilter === 'Needs Review' ? (
           filteredViolations.map((v) => (
-            <ViolationCard key={v.id} violation={v} isNeedsReview={true} />
+            <ViolationCard
+              key={v.id}
+              violation={v}
+              isNeedsReview={true}
+              isIgnored={isViolationIgnored(v, ignoredMap)}
+            />
           ))
         ) : !isScanning && groupMode === 'component' && componentGroups ? (
           isAllUnknownComponents ? (
@@ -623,9 +628,8 @@ export const ViolationsTab: React.FC<ViolationsTabProps> = ({
                         onClick={() =>
                           setExpandedSections((prev) => {
                             const next = new Set(prev);
-                            next.has(group.sectionLabel)
-                              ? next.delete(group.sectionLabel)
-                              : next.add(group.sectionLabel);
+                            if (next.has(group.sectionLabel)) next.delete(group.sectionLabel);
+                            else next.add(group.sectionLabel);
                             return next;
                           })
                         }
@@ -650,33 +654,15 @@ export const ViolationsTab: React.FC<ViolationsTabProps> = ({
                         {/* Severity distribution bar */}
                         {totalImpact > 0 && (
                           <div className="sgv-card__sev-bar" aria-hidden="true">
-                            {group.impactCounts.critical > 0 && (
-                              <span
-                                className="sgv-sev-seg sgv-sev-seg--critical"
-                                style={{ flex: group.impactCounts.critical }}
-                                title={`${group.impactCounts.critical} critical`}
-                              />
-                            )}
-                            {group.impactCounts.serious > 0 && (
-                              <span
-                                className="sgv-sev-seg sgv-sev-seg--serious"
-                                style={{ flex: group.impactCounts.serious }}
-                                title={`${group.impactCounts.serious} serious`}
-                              />
-                            )}
-                            {group.impactCounts.moderate > 0 && (
-                              <span
-                                className="sgv-sev-seg sgv-sev-seg--moderate"
-                                style={{ flex: group.impactCounts.moderate }}
-                                title={`${group.impactCounts.moderate} moderate`}
-                              />
-                            )}
-                            {group.impactCounts.minor > 0 && (
-                              <span
-                                className="sgv-sev-seg sgv-sev-seg--minor"
-                                style={{ flex: group.impactCounts.minor }}
-                                title={`${group.impactCounts.minor} minor`}
-                              />
+                            {(['critical', 'serious', 'moderate', 'minor'] as const).map((k) =>
+                              group.impactCounts[k] > 0 ? (
+                                <span
+                                  key={k}
+                                  className={`sgv-sev-seg sgv-sev-seg--${k}`}
+                                  style={{ flex: group.impactCounts[k] }}
+                                  title={`${group.impactCounts[k]} ${k}`}
+                                />
+                              ) : null
                             )}
                           </div>
                         )}
@@ -700,7 +686,7 @@ export const ViolationsTab: React.FC<ViolationsTabProps> = ({
                           )}
 
                           {/* Rules list */}
-                          {group.violations.sort(sortByImpact).map((v) => {
+                          {[...group.violations].sort(sortByImpact).map((v) => {
                             const ruleKey = `${group.sectionLabel}::${v.id}`;
                             const ruleSelectors = group.selectors.filter((sel) =>
                               v.nodes.some((n) => resolveSelector(n.target) === sel)
@@ -812,7 +798,11 @@ export const ViolationsTab: React.FC<ViolationsTabProps> = ({
                 </span>
               </h2>
               {group.map((v) => (
-                <ViolationCard key={v.id} violation={v} />
+                <ViolationCard
+                  key={v.id}
+                  violation={v}
+                  isIgnored={isViolationIgnored(v, ignoredMap)}
+                />
               ))}
             </div>
           ))

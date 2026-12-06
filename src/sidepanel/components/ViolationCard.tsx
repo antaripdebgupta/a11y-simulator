@@ -8,6 +8,8 @@ import { getCriterionForRule } from '../../shared/wcag-criteria';
 interface ViolationCardProps {
   violation: Result;
   isNeedsReview?: boolean;
+  /** When provided, the card skips its own storage lookup (M8). */
+  isIgnored?: boolean;
 }
 
 interface ImpactStyle {
@@ -123,7 +125,11 @@ const CUSTOM_RULE_IDS = new Set([
   'focus-order-dom-visual-mismatch',
 ]);
 
-export const ViolationCard: React.FC<ViolationCardProps> = ({ violation, isNeedsReview }) => {
+export const ViolationCard: React.FC<ViolationCardProps> = ({
+  violation,
+  isNeedsReview,
+  isIgnored: isIgnoredProp,
+}) => {
   const impact = violation.impact ?? 'minor';
   const impactStyle: ImpactStyle = IMPACT_STYLES[impact] ?? FALLBACK_IMPACT_STYLE;
 
@@ -207,7 +213,9 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation, isNeeds
   const firstSelector = allSelectors[0];
   const nodeCount = useMemo(() => (violation.nodes || []).length, [violation.nodes]);
 
-  const [isIgnored, setIsIgnored] = useState(false);
+  const [isIgnoredLocal, setIsIgnored] = useState(false);
+  const isControlled = isIgnoredProp !== undefined;
+  const isIgnored = isControlled ? isIgnoredProp : isIgnoredLocal;
 
   const loadIgnoreStatus = useCallback(async () => {
     if (!firstSelector) return;
@@ -227,6 +235,8 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation, isNeeds
   }, [firstSelector, violation.id]);
 
   useEffect(() => {
+    // Parent supplies ignore status — avoid one storage read + listener per card
+    if (isControlled) return;
     void loadIgnoreStatus();
 
     const handleIgnoredUpdated = () => {
@@ -237,7 +247,7 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation, isNeeds
     return () => {
       window.removeEventListener('a11y:ignored-updated', handleIgnoredUpdated);
     };
-  }, [loadIgnoreStatus]);
+  }, [loadIgnoreStatus, isControlled]);
 
   const handleToggleIgnore = useCallback(async () => {
     if (!firstSelector) return;
@@ -286,7 +296,7 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation, isNeeds
   return (
     <article
       className="violation-card"
-      style={isNeedsReview ? { borderLeft: '3px solid #f59e0b' } : undefined}
+      style={undefined}
       aria-label={`${isNeedsReview ? 'Needs Review' : impactStyle.label} violation: ${violation.id}`}
     >
       <header className="violation-card__header">
@@ -296,7 +306,7 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({ violation, isNeeds
             style={{ backgroundColor: '#FEF3C7', color: '#92400E' }}
             aria-label="Manual check required"
           >
-            ? Manual check required
+            Manual check required
           </span>
         ) : (
           <span

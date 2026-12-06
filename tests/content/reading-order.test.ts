@@ -51,7 +51,21 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('Reading Order Overlay', () => {
+describe('Reading Order Overlay (disabled — Coming soon)', () => {
+  it('is a no-op while the feature is disabled', () => {
+    makeElement('h1', 'Heading');
+    makeElement('p', 'Paragraph text');
+
+    renderReadingOrder();
+
+    expect(isReadingOrderActive()).toBe(false);
+    expect(document.getElementById(OVERLAY_ID)).toBeNull();
+  });
+});
+
+// Feature is intentionally disabled ("Coming soon") in src/content/reading-order.ts.
+// Re-enable this suite when Reading Order ships.
+describe.skip('Reading Order Overlay', () => {
   it('should render no overlay when no matchable elements exist', () => {
     makeElement('div', 'Just a div');
     renderReadingOrder();

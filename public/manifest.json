@@ -43,12 +43,6 @@
   },
   "permissions": ["activeTab", "storage", "sidePanel", "scripting", "tabs", "alarms"],
   "host_permissions": ["http://*/*", "https://*/*", "file://*/*"],
-  "web_accessible_resources": [
-    {
-      "resources": ["assets/*"],
-      "matches": ["<all_urls>"]
-    }
-  ],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'"
   },

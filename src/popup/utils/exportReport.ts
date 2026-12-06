@@ -1,4 +1,3 @@
-import axe from 'axe-core';
 import type { Result } from 'axe-core';
 import type { EnrichedAxeNode } from '../../shared/messages';
 import { getCriterionForRule, getWcagVersion } from '../../shared/wcag-criteria';
@@ -26,7 +25,7 @@ const getExportFilename = async (ext: string): Promise<string> => {
   return `a11y-report-${hostname}-${dateStr}.${ext}`;
 };
 
-const triggerDownload = (content: string, filename: string, mimeType: string): void => {
+export const triggerDownload = (content: string, filename: string, mimeType: string): void => {
   const blob = new window.Blob([content], { type: mimeType });
   const url = window.URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -99,11 +98,8 @@ export const exportAsJSON = async (
         }
         if (!needsReviewData) {
           const nrKey = `needs_review_${tab.id}`;
-          const nrRes = await chrome.storage.local.get([nrKey, `needsReview_${tab.id}`]);
-          needsReviewData =
-            ((nrRes as Record<string, any>)[nrKey] as Result[]) ||
-            ((nrRes as Record<string, any>)[`needsReview_${tab.id}`] as Result[]) ||
-            [];
+          const nrRes = await chrome.storage.local.get(nrKey);
+          needsReviewData = ((nrRes as Record<string, any>)[nrKey] as Result[]) || [];
         }
       }
     }
@@ -118,8 +114,8 @@ export const exportAsJSON = async (
     needsReviewData = [];
   }
 
-  const enrichedViolations = dataToExport.map((v) => {
-    const enrichedNodes = (v.nodes || []).map((node) => {
+  const enrichNodes = (v: Result) =>
+    (v.nodes || []).map((node) => {
       const ccData = extractContrastData(node, v.id || '');
       const rawCcData = node.any?.find((c) => c.id === 'color-contrast')?.data;
       const enrichedMeta = node as unknown as EnrichedAxeNode;
@@ -141,12 +137,11 @@ export const exportAsJSON = async (
       };
     });
 
-    return {
-      ...v,
-      wcagLevel: getWcagLevel(v.tags),
-      nodes: enrichedNodes,
-    };
-  });
+  const enrichedViolations = dataToExport.map((v) => ({
+    ...v,
+    wcagLevel: getWcagLevel(v.tags),
+    nodes: enrichNodes(v),
+  }));
 
   const sortedViolations = [...enrichedViolations].sort((a, b) => {
     const sevA = SEVERITY_ORDER[a.impact ?? ''] ?? 4;
@@ -159,42 +154,18 @@ export const exportAsJSON = async (
     return countB - countA;
   });
 
-  const enrichedNeedsReview = needsReviewData.map((v) => {
-    const enrichedNodes = (v.nodes || []).map((node) => {
-      const ccData = extractContrastData(node, v.id || '');
-      const rawCcData = node.any?.find((c) => c.id === 'color-contrast')?.data;
-      const enrichedMeta = node as unknown as EnrichedAxeNode;
-      return {
-        ...node,
-        outerHTML: node.html,
-        failureSummary: node.failureSummary,
-        contrastRatio: ccData?.contrastRatio ?? undefined,
-        fgColor: ccData?.fgColor ?? undefined,
-        bgColor: ccData?.bgColor ?? undefined,
-        fontSize: rawCcData?.fontSize,
-        fontWeight: rawCcData?.fontWeight,
-        ...(enrichedMeta.componentName
-          ? {
-              component: enrichedMeta.componentName,
-              framework: enrichedMeta.componentFramework,
-            }
-          : {}),
-      };
-    });
-
-    return {
-      ...v,
-      wcagLevel: getWcagLevel(v.tags),
-      reviewReason: 'Background colour or context cannot be determined automatically',
-      nodes: enrichedNodes,
-    };
-  });
+  const enrichedNeedsReview = needsReviewData.map((v) => ({
+    ...v,
+    wcagLevel: getWcagLevel(v.tags),
+    reviewReason: 'Background colour or context cannot be determined automatically',
+    nodes: enrichNodes(v),
+  }));
 
   // construct axeResults metadata structure
   const axeResults = {
     testEngine: {
       name: 'axe-core',
-      version: axe.version,
+      version: __AXE_VERSION__,
     },
   };
 
@@ -244,11 +215,8 @@ export const exportAsCSV = async (
       }
       if (!needsReviewData) {
         const nrKey = `needs_review_${tab.id}`;
-        const nrRes = await chrome.storage.local.get([nrKey, `needsReview_${tab.id}`]);
-        needsReviewData =
-          ((nrRes as Record<string, any>)[nrKey] as Result[]) ||
-          ((nrRes as Record<string, any>)[`needsReview_${tab.id}`] as Result[]) ||
-          [];
+        const nrRes = await chrome.storage.local.get(nrKey);
+        needsReviewData = ((nrRes as Record<string, any>)[nrKey] as Result[]) || [];
       }
     }
   } catch (error) {
@@ -452,7 +420,7 @@ export const exportAsCSV = async (
     [q('Page'), q(activeTabUrl)],
     [q('Scanned'), q(at)],
     [q('Browser'), q(IS_FIREFOX ? 'Firefox' : 'Chrome')],
-    [q('Axe-core version'), q(axe.version ?? 'unknown')],
+    [q('Axe-core version'), q(__AXE_VERSION__)],
     [q('Rules failed'), q(String(summary.rules_failed))],
     [q('Critical'), q(String(summary.critical))],
     [q('Serious'), q(String(summary.serious))],
@@ -681,11 +649,8 @@ export const exportAsCompact = async (
         }
         if (!needsReviewData) {
           const nrKey = `needs_review_${tab.id}`;
-          const nrRes = await chrome.storage.local.get([nrKey, `needsReview_${tab.id}`]);
-          needsReviewData =
-            ((nrRes as Record<string, any>)[nrKey] as Result[]) ||
-            ((nrRes as Record<string, any>)[`needsReview_${tab.id}`] as Result[]) ||
-            [];
+          const nrRes = await chrome.storage.local.get(nrKey);
+          needsReviewData = ((nrRes as Record<string, any>)[nrKey] as Result[]) || [];
         }
       }
     }
@@ -704,7 +669,7 @@ export const exportAsCompact = async (
   const url = metadata?.url || activeTabUrl || window.location.href;
   const rawTimestamp = metadata?.at || (metadata as any)?.timestamp || new Date().toISOString();
   const at = rawTimestamp.slice(0, 16).replace('T', ' ');
-  const axeVersion = metadata?.axe || (metadata as any)?.axeVersion || axe.version || 'unknown';
+  const axeVersion = metadata?.axe || (metadata as any)?.axeVersion || __AXE_VERSION__ || 'unknown';
 
   const { wcag, bp: bestPractice } = splitViolations(dataToExport);
   const counts = countsFromViolations(wcag);

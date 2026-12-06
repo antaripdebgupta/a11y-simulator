@@ -127,7 +127,12 @@ describe('Contrast Overlay Engine', () => {
         },
       },
       runtime: {
-        sendMessage: vi.fn(() => Promise.resolve({ success: true })),
+        sendMessage: vi.fn((msg?: { type?: string }) => {
+          if (msg?.type === MessageType.REQUEST_LATEST_RESULTS) {
+            return Promise.resolve({ violations: Object.values(storageStore)[0] });
+          }
+          return Promise.resolve({ success: true });
+        }),
       },
     };
   });
@@ -394,6 +399,12 @@ describe('Contrast Overlay Engine', () => {
       };
 
       (globalThis as any).chrome.storage.local.get = vi.fn(() => Promise.resolve(storageStore));
+      (globalThis as any).chrome.runtime.sendMessage = vi.fn((msg?: { type?: string }) => {
+        if (msg?.type === MessageType.REQUEST_LATEST_RESULTS) {
+          return Promise.resolve({ violations: Object.values(storageStore)[0] });
+        }
+        return Promise.resolve({ success: true });
+      });
 
       const fakeAnimation = {
         playState: 'running',
@@ -506,6 +517,12 @@ describe('Contrast Overlay Engine', () => {
       };
 
       (globalThis as any).chrome.storage.local.get = vi.fn(() => Promise.resolve(storageStore));
+      (globalThis as any).chrome.runtime.sendMessage = vi.fn((msg?: { type?: string }) => {
+        if (msg?.type === MessageType.REQUEST_LATEST_RESULTS) {
+          return Promise.resolve({ violations: Object.values(storageStore)[0] });
+        }
+        return Promise.resolve({ success: true });
+      });
 
       delete (animatedContainer as any).getAnimations;
 
@@ -602,6 +619,12 @@ describe('Contrast Overlay Engine', () => {
       };
 
       (globalThis as any).chrome.storage.local.get = vi.fn(() => Promise.resolve(storageStore));
+      (globalThis as any).chrome.runtime.sendMessage = vi.fn((msg?: { type?: string }) => {
+        if (msg?.type === MessageType.REQUEST_LATEST_RESULTS) {
+          return Promise.resolve({ violations: Object.values(storageStore)[0] });
+        }
+        return Promise.resolve({ success: true });
+      });
 
       await toggleContrastOverlay(true);
       const instance = getActiveContrastOverlay()!;
@@ -700,6 +723,12 @@ describe('Contrast Overlay Engine', () => {
       };
 
       (globalThis as any).chrome.storage.local.get = vi.fn(() => Promise.resolve(storageStore));
+      (globalThis as any).chrome.runtime.sendMessage = vi.fn((msg?: { type?: string }) => {
+        if (msg?.type === MessageType.REQUEST_LATEST_RESULTS) {
+          return Promise.resolve({ violations: Object.values(storageStore)[0] });
+        }
+        return Promise.resolve({ success: true });
+      });
 
       await toggleContrastOverlay(true);
       const instance = getActiveContrastOverlay()!;

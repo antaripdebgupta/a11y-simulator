@@ -14,6 +14,7 @@ import { computeScore, type SeverityCounts } from '../shared/score';
 import type { ScanHistoryEntry } from '../shared/storage';
 import { startCrawl, stopCrawl, getCrawlStatus } from './crawler';
 import { openSidePanel, IS_FIREFOX } from '../shared/platform';
+import { MAX_HISTORY_PER_URL, normaliseHistoryUrl } from '../shared/utils';
 
 // Clean up legacy keep-alive alarm to allow native MV3 service worker idle suspension
 if (chrome.alarms) {
@@ -81,15 +82,16 @@ const updateBadge = async (tabId: number | undefined, count: number): Promise<vo
 };
 
 const resetBadge = async (tabId: number): Promise<void> => {
-  const showBadgeRes = await chrome.storage.sync.get('showBadgeCount');
-  const showBadge = showBadgeRes.showBadgeCount !== false;
+  const res = await chrome.storage.sync.get(['showBadgeCount', 'autoScan']);
+  const showBadge = res.showBadgeCount !== false;
+  const autoScan = res.autoScan !== false;
 
-  const text = showBadge ? '...' : '';
+  const text = showBadge && autoScan ? '...' : '';
   await chrome.action.setBadgeBackgroundColor({ color: BADGE_COLORS.idle, tabId });
   await chrome.action.setBadgeText({ text, tabId });
 };
 
-const MAX_HISTORY_PER_URL = 10;
+const MAX_HISTORY_TOTAL = 200;
 
 async function updateScanHistory(
   url: string,
@@ -120,26 +122,17 @@ async function updateScanHistory(
     if (last && isDuplicateScan(last, newEntry)) {
       last.timestamp = newEntry.timestamp;
       await chrome.storage.local.set({
-        scanHistory: [last, ...urlEntries.slice(1), ...otherEntries],
+        scanHistory: [last, ...urlEntries.slice(1), ...otherEntries].slice(0, MAX_HISTORY_TOTAL),
       });
       return;
     }
 
     const updatedUrlEntries = [newEntry, ...urlEntries].slice(0, MAX_HISTORY_PER_URL);
     await chrome.storage.local.set({
-      scanHistory: [...updatedUrlEntries, ...otherEntries],
+      scanHistory: [...updatedUrlEntries, ...otherEntries].slice(0, MAX_HISTORY_TOTAL),
     });
   } catch (err) {
     console.warn('[A11y] updateScanHistory failed:', err);
-  }
-}
-
-function normaliseHistoryUrl(url: string): string {
-  try {
-    const u = new URL(url);
-    return (u.origin + u.pathname).replace(/\/$/, '') || u.origin;
-  } catch {
-    return url;
   }
 }
 
@@ -256,7 +249,6 @@ const handleAxeScanRequest = async (
       lastDeltaDirection: delta === null ? null : delta > 0 ? 'up' : delta < 0 ? 'down' : 'same',
       [`violations_${tabId}`]: filteredViolations,
       [`needs_review_${tabId}`]: needsReview,
-      [`needsReview_${tabId}`]: needsReview,
       [`violationCount_${tabId}`]: wcagCount,
     });
 
@@ -443,12 +435,11 @@ const processMessage = (
         const stored = await chrome.storage.local.get([
           `violations_${tabId}`,
           `needs_review_${tabId}`,
-          `needsReview_${tabId}`,
           `violationCount_${tabId}`,
         ]);
         sendResponse({
           violations: stored[`violations_${tabId}`] ?? null,
-          needsReview: stored[`needs_review_${tabId}`] ?? stored[`needsReview_${tabId}`] ?? null,
+          needsReview: stored[`needs_review_${tabId}`] ?? null,
           violationCount: stored[`violationCount_${tabId}`] ?? null,
         });
       } catch (error) {
@@ -591,14 +582,17 @@ const setupListeners = (): void => {
   }
 
   chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+    // Ignore title/favicon/audible updates — only navigation matters here
+    if (changeInfo.status !== 'loading') return;
+
     void getIntervalScanTabId().then((scanTabId) => {
-      if (scanTabId === tabId && changeInfo.status === 'loading') {
+      if (scanTabId === tabId) {
         console.debug(`[Service Worker] Tab ${tabId} navigated away, stopping interval scan`);
         void stopIntervalScanAndSyncSettings();
       }
     });
 
-    if (changeInfo.status === 'loading') {
+    {
       console.debug(`[Service Worker] Tab ${tabId} loading, resetting badge and count cache`);
       void resetBadge(tabId).catch((error) => {
         console.error('[Service Worker] Failed to reset badge:', error);
@@ -624,7 +618,11 @@ const setupListeners = (): void => {
         void stopIntervalScanAndSyncSettings();
       }
     });
-    void chrome.storage.local.remove([`violationCount_${tabId}`, `violations_${tabId}`]);
+    void chrome.storage.local.remove([
+      `violationCount_${tabId}`,
+      `violations_${tabId}`,
+      `needs_review_${tabId}`,
+    ]);
   });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {

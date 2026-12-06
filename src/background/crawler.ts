@@ -22,7 +22,24 @@ const BETWEEN_PAGES_DELAY_MS = 800;
 const MAX_QUEUE_SIZE = 50;
 let activeCrawl: CrawlState | null = null;
 let stopRequested = false;
+const INJECT_FALLBACK_AFTER_MS = 2000;
 
+// Crawls run in the user's real session — never follow destructive links.
+const DEFAULT_EXCLUDES = [
+  '/logout',
+  '/signout',
+  '/sign-out',
+  '/log-out',
+  '/delete',
+  '/unsubscribe',
+];
+
+export function scrubValueAttr(openingTag: string): string {
+  return openingTag.replace(/\svalue=("[^"]*"|'[^']*')/gi, ' value="…"');
+}
+
+// Parsed robots.txt disallow prefixes, cached per origin
+const robotsCache = new Map<string, string[]>();
 async function waitForContentScript(tabId: number, timeoutMs: number = 8000): Promise<void> {
   const start = Date.now();
   const POLL_INTERVAL = 300;
@@ -38,13 +55,15 @@ async function waitForContentScript(tabId: number, timeoutMs: number = 8000): Pr
 
     if (alive) return;
 
-    try {
-      await chrome.scripting.executeScript({
-        target: { tabId },
-        files: ['content/index.js'],
-      });
-    } catch {
-      /* ignore — may already be injecting */
+    if (Date.now() - start >= INJECT_FALLBACK_AFTER_MS) {
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId },
+          files: ['content/index.js'],
+        });
+      } catch {
+        /* ignore — may already be injecting */
+      }
     }
 
     await new Promise((r) => setTimeout(r, POLL_INTERVAL));
@@ -136,29 +155,40 @@ function matchesExcludePattern(url: string, patterns: string[]): boolean {
   });
 }
 
+async function getDisallowedPrefixes(origin: string): Promise<string[]> {
+  const cached = robotsCache.get(origin);
+  if (cached) return cached;
+  const prefixes: string[] = [];
+  try {
+    const res = await fetch(`${origin}/robots.txt`, { signal: AbortSignal.timeout(5_000) });
+    if (res.ok) {
+      const text = await res.text();
+      const lines = text.split('\n').map((l) => l.trim().toLowerCase());
+      let applicable = false;
+      for (const line of lines) {
+        if (line.startsWith('user-agent:')) {
+          applicable = line.includes('*') || line.includes('a11y-simulator');
+        }
+        if (applicable && line.startsWith('disallow:')) {
+          const disallowed = line.slice('disallow:'.length).trim();
+          if (disallowed) prefixes.push(disallowed);
+        }
+      }
+    }
+  } catch {
+    // Network error — assume allowed
+  }
+  robotsCache.set(origin, prefixes);
+  return prefixes;
+}
+
 async function isAllowedByRobots(url: string): Promise<boolean> {
   try {
     const u = new URL(url);
-    const robotsUrl = `${u.origin}/robots.txt`;
-    const res = await fetch(robotsUrl, { signal: AbortSignal.timeout(5_000) });
-    if (!res.ok) return true; // No robots.txt — assume allowed
-
-    const text = await res.text();
-    const lines = text.split('\n').map((l) => l.trim().toLowerCase());
-
-    let applicable = false;
-    for (const line of lines) {
-      if (line.startsWith('user-agent:')) {
-        applicable = line.includes('*') || line.includes('a11y-simulator');
-      }
-      if (applicable && line.startsWith('disallow:')) {
-        const disallowed = line.slice('disallow:'.length).trim();
-        if (disallowed && u.pathname.startsWith(disallowed)) return false;
-      }
-    }
-    return true;
+    const prefixes = await getDisallowedPrefixes(u.origin);
+    return !prefixes.some((p) => u.pathname.startsWith(p));
   } catch {
-    return true; // Network error — assume allowed
+    return true;
   }
 }
 
@@ -239,7 +269,7 @@ async function scanPage(tabId: number, url: string, loadTimeMs: number): Promise
 
       return {
         selector,
-        html: openingTag,
+        html: scrubValueAttr(openingTag),
         failureSummary: n.failureSummary ?? '',
       };
     }),
@@ -269,9 +299,12 @@ function loadUrl(tabId: number, url: string): Promise<number> {
       reject(new Error('LOAD_FAILED'));
     }, PAGE_LOAD_TIMEOUT_MS);
 
+    // Ignore any 'complete' from a previous navigation until ours starts loading
+    let sawLoading = false;
     const listener = (updatedTabId: number, changeInfo: { status?: string }) => {
       if (updatedTabId !== tabId) return;
-      if (changeInfo.status === 'complete') {
+      if (changeInfo.status === 'loading') sawLoading = true;
+      if (changeInfo.status === 'complete' && sawLoading) {
         clearTimeout(timer);
         chrome.tabs.onUpdated.removeListener(listener);
         resolve(Date.now() - startTime);
@@ -403,8 +436,9 @@ export async function startCrawl(
     if (!allowed) throw new Error(`robots.txt disallows crawling ${seedUrl}`);
   }
 
-  // Open a dedicated background tab — never steals focus
-  const tab = await chrome.tabs.create({ url: seedUrl, active: false, pinned: false });
+  // Open a dedicated background tab — never steals focus. Start on about:blank so
+  // loadUrl() owns the first navigation and its 'complete' event is unambiguous.
+  const tab = await chrome.tabs.create({ url: 'about:blank', active: false, pinned: false });
   const tabId = tab.id!;
 
   activeCrawl = {
@@ -418,10 +452,10 @@ export async function startCrawl(
     startedAt,
   };
 
-  // Persist state so the side panel can restore after an extension reload
-  await chrome.storage.local.set({ activeCrawl });
-
   try {
+    // Persist state so the side panel can restore after an extension reload
+    await chrome.storage.local.set({ activeCrawl });
+
     while (queue.length > 0 && pages.length < config.maxPages) {
       if (stopRequested) {
         activeCrawl.status = 'stopped';
@@ -546,7 +580,8 @@ export async function startCrawl(
           if (visited.has(link) || queue.includes(link)) continue;
           if (config.sameDomainOnly && !isSameDomain(link, seedUrl, config.includeSubdomains))
             continue;
-          if (matchesExcludePattern(link, config.excludePatterns)) continue;
+          if (matchesExcludePattern(link, [...DEFAULT_EXCLUDES, ...config.excludePatterns]))
+            continue;
           if (config.respectRobotsTxt) {
             const allowed = await isAllowedByRobots(link);
             if (!allowed) continue;

@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react';
 import { resolve, join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import type { Plugin } from 'vite';
+import { createRequire } from 'node:module';
+
+const axeVersion: string = createRequire(import.meta.url)('axe-core/package.json').version;
 import { renameSync, existsSync, mkdirSync, rmSync } from 'fs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -45,6 +48,7 @@ const target = (process.env.BUILD_TARGET ?? 'chrome') as 'chrome' | 'firefox';
 export default defineConfig({
   define: {
     __BUILD_TARGET__: JSON.stringify(target),
+    __AXE_VERSION__: JSON.stringify(axeVersion),
   },
   plugins: [react(), moveHtmlPlugin()],
   build: {

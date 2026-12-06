@@ -94,13 +94,22 @@ const _doRunAxeScanForTab = async (tabId: number, isAutoScan = false): Promise<R
       return [];
     }
 
-    console.debug(`[Axe Runner] Injecting ${axeCoreFilePath} into ISOLATED world of tab ${tabId}`);
-    // Step 1 — inject the axe library as a web-accessible extension asset.
-    await chrome.scripting.executeScript({
+    // Step 1 — inject the axe library once per page load (skip if already present).
+    const [probe] = await chrome.scripting.executeScript({
       target: { tabId },
       world: 'ISOLATED',
-      files: [axeCoreFilePath],
+      func: () => typeof (globalThis as { axe?: { run?: unknown } }).axe?.run === 'function',
     });
+    if (!probe?.result) {
+      console.debug(
+        `[Axe Runner] Injecting ${axeCoreFilePath} into ISOLATED world of tab ${tabId}`
+      );
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        world: 'ISOLATED',
+        files: [axeCoreFilePath],
+      });
+    }
 
     const rulesObj = {
       'image-alt': { enabled: true },
@@ -605,7 +614,6 @@ const _doRunAxeScanForTab = async (tabId: number, isAutoScan = false): Promise<R
         a11y_severity_counts: counts,
         [`violations_${tabId}`]: violations,
         [`needs_review_${tabId}`]: needsReview,
-        [`needsReview_${tabId}`]: needsReview,
         [`violationCount_${tabId}`]: severityCounts.total,
       });
     } catch (err) {

@@ -123,7 +123,9 @@ export const AriaTreeTab: React.FC<AriaTreeTabProps> = ({ violations, onHighligh
     };
 
     fetchStats();
-    const interval = window.setInterval(fetchStats, 1500);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void fetchStats();
+    }, 1500);
 
     return () => {
       active = false;

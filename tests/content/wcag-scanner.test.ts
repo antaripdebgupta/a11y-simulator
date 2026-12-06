@@ -41,6 +41,7 @@ const makeMutation = (overrides: Partial<MutationRecord>): Partial<MutationRecor
 const loadModule = async (): Promise<Mock> => {
   vi.resetModules();
   mutationCallbacks.length = 0;
+  delete (globalThis as { __a11ySimLoaded?: boolean }).__a11ySimLoaded;
 
   vi.doMock('../../src/content/axe-runner', () => ({
     requestAxeScanForCurrentTab: vi.fn().mockResolvedValue([]),
@@ -94,14 +95,14 @@ describe('WCAG Scanner (content/index)', () => {
       }),
     ]);
 
-    vi.advanceTimersByTime(500);
+    vi.advanceTimersByTime(4000);
     await Promise.resolve();
 
     expect(mockScan).toHaveBeenCalledTimes(1);
   });
 
-  // Test 4.3 — debounce is exactly 500 ms
-  it('debounces rescan: does not fire before 500 ms, fires at 500 ms', async () => {
+  // Test 4.3 — rescans honour the 4 s minimum gap after the previous scan
+  it('rate-limits rescan: does not fire before 4000 ms after last scan, fires at 4000 ms', async () => {
     const mockScan = await loadModule();
     await Promise.resolve();
     mockScan.mockClear();
@@ -113,7 +114,7 @@ describe('WCAG Scanner (content/index)', () => {
       }),
     ]);
 
-    vi.advanceTimersByTime(499);
+    vi.advanceTimersByTime(3999);
     await Promise.resolve();
     expect(mockScan).not.toHaveBeenCalled();
 
@@ -130,7 +131,7 @@ describe('WCAG Scanner (content/index)', () => {
 
     fireMutations([makeMutation({ type: 'attributes', attributeName: 'aria-label' })]);
 
-    vi.advanceTimersByTime(500);
+    vi.advanceTimersByTime(4000);
     await Promise.resolve();
 
     expect(mockScan).toHaveBeenCalledTimes(1);
@@ -158,7 +159,7 @@ describe('WCAG Scanner (content/index)', () => {
 
     fireMutations([makeMutation({ type: 'attributes', attributeName: 'role' })]);
 
-    vi.advanceTimersByTime(800);
+    vi.advanceTimersByTime(4000);
     await Promise.resolve();
 
     expect(mockScan).toHaveBeenCalledTimes(1);

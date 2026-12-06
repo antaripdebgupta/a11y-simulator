@@ -58,15 +58,3 @@ export async function openSidePanel(tabId: number): Promise<void> {
     await chrome.sidePanel.open({ tabId });
   }
 }
-
-/**
- * Set the badge text on the extension action icon.
- * Identical API in both browsers — provided for consistency.
- */
-export function setBadgeText(text: string): void {
-  chrome.action.setBadgeText({ text });
-}
-
-export function setBadgeColor(color: string): void {
-  chrome.action.setBadgeBackgroundColor({ color });
-}

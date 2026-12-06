@@ -109,6 +109,11 @@ export const CrawlPanel: React.FC = () => {
       }
       if (message.type === MessageType.CRAWL_ERROR_PAGE) {
         const payload = message.payload as CrawlErrorPagePayload;
+        if (payload.crawlId === 'init') {
+          setConfigError(payload.error);
+          setPhase('config');
+          return;
+        }
         setErrors((prev) => [...prev, payload]);
       }
     };
@@ -202,7 +207,7 @@ export const CrawlPanel: React.FC = () => {
     }
 
     if (!started) {
-      setPhase('error');
+      setPhase('config');
       setConfigError(`Failed to start crawl — ${lastErrMessage || 'please try again.'}`);
     }
   }, [validate, startUrl, maxPages, sameDomain, subdomains, robots, excludeInput]);
@@ -241,7 +246,8 @@ export const CrawlPanel: React.FC = () => {
       <div className="crawl-panel">
         <p className="crawl-panel__intro">
           Crawl multiple pages and get a site-wide accessibility score. Scans up to 50 pages from a
-          seed URL.
+          seed URL. Crawls run in your current browser session; logout and delete links are skipped
+          automatically.
         </p>
 
         {configError && (
@@ -411,26 +417,19 @@ export const CrawlPanel: React.FC = () => {
               <span className="crawl-summary__label">Site score</span>
             </div>
             <div className="crawl-summary__stats">
-              <div className="crawl-summary__stat">
-                <span className="crawl-summary__stat-num">{summary.pagesScanned}</span>
-                <span className="crawl-summary__stat-lbl">Pages</span>
-              </div>
-              <div className="crawl-summary__stat">
-                <span className="crawl-summary__stat-num" style={{ color: '#dc2626' }}>
-                  {summary.pagesErrored}
-                </span>
-                <span className="crawl-summary__stat-lbl">Errors</span>
-              </div>
-              <div className="crawl-summary__stat">
-                <span className="crawl-summary__stat-num">{summary.totalViolations}</span>
-                <span className="crawl-summary__stat-lbl">Violations</span>
-              </div>
-              <div className="crawl-summary__stat">
-                <span className="crawl-summary__stat-num">
-                  {Math.round(summary.durationMs / 1000)}s
-                </span>
-                <span className="crawl-summary__stat-lbl">Duration</span>
-              </div>
+              {[
+                { label: 'Pages', value: summary.pagesScanned },
+                { label: 'Errors', value: summary.pagesErrored, color: '#dc2626' },
+                { label: 'Violations', value: summary.totalViolations },
+                { label: 'Duration', value: `${Math.round(summary.durationMs / 1000)}s` },
+              ].map(({ label, value, color }) => (
+                <div className="crawl-summary__stat" key={label}>
+                  <span className="crawl-summary__stat-num" style={color ? { color } : undefined}>
+                    {value}
+                  </span>
+                  <span className="crawl-summary__stat-lbl">{label}</span>
+                </div>
+              ))}
             </div>
           </div>
 

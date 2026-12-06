@@ -7,6 +7,7 @@ import type {
 } from '../../shared/crawl';
 import { computeScore } from '../../shared/score';
 import { IS_FIREFOX } from '../../shared/platform';
+import { triggerDownload } from './exportReport';
 
 // WCAG 2.1 criteria for VPAT — all Level A and AA
 const WCAG_CRITERIA: Array<{
@@ -404,18 +405,6 @@ function isCustomRule(ruleId: string): boolean {
     'video-autoplay-audio',
   ]).has(ruleId);
 }
-
-const triggerDownload = (content: string, filename: string, mimeType: string): void => {
-  const blob = new window.Blob([content], { type: mimeType });
-  const url = window.URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-};
 
 function getConformanceStatus(
   criterionId: string,
@@ -2018,48 +2007,88 @@ export function exportVpat(
 
       <section class="stats-section">
         <div class="stats-grid">
+          ${[
+            { label: 'Pages Scanned', value: summary.pagesScanned, color: 'var(--c-text)' },
+            {
+              label: 'Critical',
+              value: summary.severityCounts.critical,
+              color: 'var(--c-critical)',
+            },
+            { label: 'Serious', value: summary.severityCounts.serious, color: 'var(--c-serious)' },
+            { label: 'Total', value: summary.totalViolations, color: 'var(--c-accent)' },
+          ]
+            .map(
+              (card) => `
           <div class="stat-card">
-            <span class="stat-num" style="color: var(--c-text);">${summary.pagesScanned}</span>
-            <span class="stat-label">Pages Scanned</span>
-          </div>
-          <div class="stat-card">
-            <span class="stat-num" style="color: var(--c-critical);">${summary.severityCounts.critical}</span>
-            <span class="stat-label">Critical</span>
-          </div>
-          <div class="stat-card">
-            <span class="stat-num" style="color: var(--c-serious);">${summary.severityCounts.serious}</span>
-            <span class="stat-label">Serious</span>
-          </div>
-          <div class="stat-card">
-            <span class="stat-num" style="color: var(--c-accent);">${summary.totalViolations}</span>
-            <span class="stat-label">Total</span>
-          </div>
+            <span class="stat-num" style="color: ${card.color};">${card.value}</span>
+            <span class="stat-label">${card.label}</span>
+          </div>`
+            )
+            .join('')}
         </div>
 
         <div class="breakdown-bar-wrap">
           <div class="breakdown-bar">
-            ${criticalPct > 0 ? `<div class="breakdown-segment" style="width: ${criticalPct}%; background: var(--c-critical);" title="Critical: ${summary.severityCounts.critical}"></div>` : ''}
-            ${seriousPct > 0 ? `<div class="breakdown-segment" style="width: ${seriousPct}%; background: var(--c-serious);" title="Serious: ${summary.severityCounts.serious}"></div>` : ''}
-            ${moderatePct > 0 ? `<div class="breakdown-segment" style="width: ${moderatePct}%; background: var(--c-moderate);" title="Moderate: ${summary.severityCounts.moderate}"></div>` : ''}
-            ${minorPct > 0 ? `<div class="breakdown-segment" style="width: ${minorPct}%; background: var(--c-minor);" title="Minor: ${summary.severityCounts.minor}"></div>` : ''}
+            ${[
+              {
+                label: 'Critical',
+                pct: criticalPct,
+                count: summary.severityCounts.critical,
+                color: 'var(--c-critical)',
+              },
+              {
+                label: 'Serious',
+                pct: seriousPct,
+                count: summary.severityCounts.serious,
+                color: 'var(--c-serious)',
+              },
+              {
+                label: 'Moderate',
+                pct: moderatePct,
+                count: summary.severityCounts.moderate,
+                color: 'var(--c-moderate)',
+              },
+              {
+                label: 'Minor',
+                pct: minorPct,
+                count: summary.severityCounts.minor,
+                color: 'var(--c-minor)',
+              },
+            ]
+              .filter((s) => s.pct > 0)
+              .map(
+                (s) =>
+                  `<div class="breakdown-segment" style="width: ${s.pct}%; background: ${s.color};" title="${s.label}: ${s.count}"></div>`
+              )
+              .join('\n            ')}
           </div>
           <div class="breakdown-legend">
+            ${[
+              {
+                label: 'Critical',
+                count: summary.severityCounts.critical,
+                color: 'var(--c-critical)',
+              },
+              {
+                label: 'Serious',
+                count: summary.severityCounts.serious,
+                color: 'var(--c-serious)',
+              },
+              {
+                label: 'Moderate',
+                count: summary.severityCounts.moderate,
+                color: 'var(--c-moderate)',
+              },
+              { label: 'Minor', count: summary.severityCounts.minor, color: 'var(--c-minor)' },
+            ]
+              .map(
+                (item) => `
             <div class="breakdown-legend__item">
-              <span class="breakdown-legend__dot" style="background: var(--c-critical);"></span>
-              <span>Critical: ${summary.severityCounts.critical}</span>
-            </div>
-            <div class="breakdown-legend__item">
-              <span class="breakdown-legend__dot" style="background: var(--c-serious);"></span>
-              <span>Serious: ${summary.severityCounts.serious}</span>
-            </div>
-            <div class="breakdown-legend__item">
-              <span class="breakdown-legend__dot" style="background: var(--c-moderate);"></span>
-              <span>Moderate: ${summary.severityCounts.moderate}</span>
-            </div>
-            <div class="breakdown-legend__item">
-              <span class="breakdown-legend__dot" style="background: var(--c-minor);"></span>
-              <span>Minor: ${summary.severityCounts.minor}</span>
-            </div>
+              <span class="breakdown-legend__dot" style="background: ${item.color};"></span>
+              <span>${item.label}: ${item.count}</span>
+            </div>`
+              )
+              .join('')}
           </div>
         </div>
       </section>
@@ -2223,7 +2252,7 @@ export function exportSinglePageVpat(
       const openingTag = fullHtml.match(/^<[^>]+>/)?.[0] ?? fullHtml.slice(0, 100);
       return {
         selector,
-        html: openingTag,
+        html: openingTag.replace(/\svalue=("[^"]*"|'[^']*')/gi, ' value="…"'),
         failureSummary: n.failureSummary ?? '',
       };
     });

@@ -22,6 +22,7 @@ export default [
       },
       globals: {
         __BUILD_TARGET__: 'readonly',
+        __AXE_VERSION__: 'readonly',
         browser: 'readonly',
         chrome: 'readonly',
         console: 'readonly',

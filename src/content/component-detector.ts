@@ -221,20 +221,3 @@ export function detectComponent(el: Element): ComponentInfo | null {
     return null;
   }
 }
-
-// export function detectFramework(): Framework {
-//   try {
-//     if (
-//       document.querySelector('[data-reactroot]') ||
-//       Object.keys(document.body ?? {}).some((k) => k.startsWith('__reactFiber'))
-//     ) {
-//       return 'react';
-//     }
-//     if ((window as unknown as Record<string, unknown>)['__vue_devtools_global_hook__'])
-//       return 'vue';
-//     if ((window as unknown as Record<string, unknown>)['ng']) return 'angular';
-//   } catch {
-//     // Best-effort
-//   }
-//   return 'unknown';
-// }

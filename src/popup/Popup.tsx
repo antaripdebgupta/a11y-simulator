@@ -464,9 +464,17 @@ export const Popup: React.FC = () => {
 
     void checkConnection();
 
-    const onStorageChange = () => void checkConnection();
+    // Debounce: scans write many storage keys in quick succession
+    let debounce: ReturnType<typeof setTimeout> | undefined;
+    const onStorageChange = () => {
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => void checkConnection(), 300);
+    };
     chrome.storage.onChanged.addListener(onStorageChange);
-    return () => chrome.storage.onChanged.removeListener(onStorageChange);
+    return () => {
+      if (debounce) clearTimeout(debounce);
+      chrome.storage.onChanged.removeListener(onStorageChange);
+    };
   }, []);
 
   useEffect(() => {
@@ -614,7 +622,7 @@ export const Popup: React.FC = () => {
         const payload = message.payload as ViolationCountPayload | undefined;
         if (typeof payload?.count === 'number' && Number.isFinite(payload.count)) {
           const newCount = Math.max(0, Math.trunc(payload.count));
-          setViolationCount((prev) => (newCount === 0 && prev > 0 ? prev : newCount));
+          setViolationCount(newCount);
         }
       }
     };
@@ -1153,53 +1161,43 @@ export const Popup: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="settings-row">
-                  <div className="settings-info">
-                    <span className="settings-name">Show violation count on badge</span>
-                    <span className="settings-desc">
-                      Display active badge counts on the extension icon
-                    </span>
+                {[
+                  {
+                    name: 'Show violation count on badge',
+                    desc: 'Display active badge counts on the extension icon',
+                    checked: settings.showBadgeCount,
+                    onChange: handleToggleShowBadgeCount,
+                    label: 'Toggle show violation count on badge',
+                  },
+                  {
+                    name: 'Auto-scan on page load',
+                    desc: 'Automatically analyze the page when it finishes loading',
+                    checked: settings.autoScan,
+                    onChange: handleToggleAutoScan,
+                    label: 'Toggle auto-scan on page load',
+                  },
+                  {
+                    name: 'Persist last scan results',
+                    desc: 'Keep scan counts and violations across page sessions',
+                    checked: settings.persistLastScan,
+                    onChange: handleTogglePersistLastScan,
+                    label: 'Toggle persist last scan results',
+                  },
+                ].map((row) => (
+                  <div className="settings-row" key={row.name}>
+                    <div className="settings-info">
+                      <span className="settings-name">{row.name}</span>
+                      <span className="settings-desc">{row.desc}</span>
+                    </div>
+                    <div className="settings-toggle">
+                      <ToggleSwitch
+                        checked={row.checked}
+                        onChange={() => void row.onChange()}
+                        label={row.label}
+                      />
+                    </div>
                   </div>
-                  <div className="settings-toggle">
-                    <ToggleSwitch
-                      checked={settings.showBadgeCount}
-                      onChange={() => void handleToggleShowBadgeCount()}
-                      label="Toggle show violation count on badge"
-                    />
-                  </div>
-                </div>
-
-                <div className="settings-row">
-                  <div className="settings-info">
-                    <span className="settings-name">Auto-scan on page load</span>
-                    <span className="settings-desc">
-                      Automatically analyze the page when it finishes loading
-                    </span>
-                  </div>
-                  <div className="settings-toggle">
-                    <ToggleSwitch
-                      checked={settings.autoScan}
-                      onChange={() => void handleToggleAutoScan()}
-                      label="Toggle auto-scan on page load"
-                    />
-                  </div>
-                </div>
-
-                <div className="settings-row">
-                  <div className="settings-info">
-                    <span className="settings-name">Persist last scan results</span>
-                    <span className="settings-desc">
-                      Keep scan counts and violations across page sessions
-                    </span>
-                  </div>
-                  <div className="settings-toggle">
-                    <ToggleSwitch
-                      checked={settings.persistLastScan}
-                      onChange={() => void handleTogglePersistLastScan()}
-                      label="Toggle persist last scan results"
-                    />
-                  </div>
-                </div>
+                ))}
 
                 <div className="settings-row">
                   <div className="settings-info">

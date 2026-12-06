@@ -26,6 +26,10 @@ const HEADING_LEVEL_MAP: Record<string, number> = {
 
 let focusListener: ((event: Event) => void) | null = null;
 let lastAnnouncement = '';
+// Reset dedupe when focus leaves an element, so re-focusing it is announced again
+const handleFocusOut = (): void => {
+  lastAnnouncement = '';
+};
 let isInitialized = false;
 
 const getHeadingLevel = (element: HTMLElement): number | undefined => {
@@ -186,6 +190,7 @@ export const initScreenReader = (): void => {
   console.info('[Screen Reader] Initializing');
   focusListener = handleFocusIn;
   document.addEventListener('focusin', focusListener, { capture: true });
+  document.addEventListener('focusout', handleFocusOut, { capture: true });
 
   isInitialized = true;
   lastAnnouncement = '';
@@ -207,6 +212,7 @@ export const destroyScreenReader = (): void => {
     document.removeEventListener('focusin', focusListener, { capture: true });
     focusListener = null;
   }
+  document.removeEventListener('focusout', handleFocusOut, { capture: true });
 
   isInitialized = false;
   lastAnnouncement = '';

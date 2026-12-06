@@ -1,3 +1,5 @@
+import { parseCssColour, relativeLuminance } from './colourMath';
+
 export function isOrphanedError(err: unknown): boolean {
   if (!(err instanceof Error)) {
     const msg = String(err).toLowerCase();
@@ -19,46 +21,90 @@ export function isSuspiciousLightOnWhite(fgColor: string, bgColor: string, ratio
   // Only applies to ratios so low they are physically implausible as real designs
   if (ratio > 1.5) return false;
   try {
-    // Parse RGB from computed colour strings e.g. "rgb(242, 242, 244)" or hex "#f2f2f4"
-    const parseRgb = (s: string): [number, number, number] | null => {
-      if (!s || typeof s !== 'string') return null;
-      const str = s.trim();
-      if (str.startsWith('#')) {
-        const hex = str.slice(1);
-        if (hex.length === 3 || hex.length === 4) {
-          const r = parseInt(hex[0]! + hex[0]!, 16);
-          const g = parseInt(hex[1]! + hex[1]!, 16);
-          const b = parseInt(hex[2]! + hex[2]!, 16);
-          return [r, g, b];
-        }
-        if (hex.length >= 6) {
-          const r = parseInt(hex.slice(0, 2), 16);
-          const g = parseInt(hex.slice(2, 4), 16);
-          const b = parseInt(hex.slice(4, 6), 16);
-          return [r, g, b];
-        }
-      }
-      const m = str.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-      return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
-    };
-    const toLinear = (c: number) => {
-      const v = c / 255;
-      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-    };
-    const lum = ([r, g, b]: [number, number, number]) =>
-      0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
-
-    const bg = parseRgb(bgColor);
-    const fg = parseRgb(fgColor);
+    const bg = parseCssColour(bgColor);
+    const fg = parseCssColour(fgColor);
     if (!bg || !fg) return false;
 
-    const bgLum = lum(bg);
-    const fgLum = lum(fg);
+    const bgLum = relativeLuminance(bg);
+    const fgLum = relativeLuminance(fg);
 
     // Background is near-white (luminance > 0.85) AND foreground is also light
     // (luminance > 0.70) — this is a traversal failure, not a real violation
     return bgLum > 0.85 && fgLum > 0.7;
   } catch {
     return false;
+  }
+}
+
+export function getEffectiveBackground(el: Element): string {
+  try {
+    let current: Element | null = el;
+    while (current) {
+      const bg = window.getComputedStyle(current).backgroundColor;
+      if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {
+        const alphaMatch = bg.match(
+          /rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)/
+        );
+        if (!alphaMatch || parseFloat(alphaMatch[1]!) >= 0.95) {
+          return bg;
+        }
+      }
+      current = current.parentElement;
+    }
+    if (document.documentElement) {
+      const htmlBg = window.getComputedStyle(document.documentElement).backgroundColor;
+      if (htmlBg && htmlBg !== 'rgba(0, 0, 0, 0)' && htmlBg !== 'transparent') {
+        return htmlBg;
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  // Check 1: computed color-scheme on root and body
+  const rootScheme = document.documentElement
+    ? (window.getComputedStyle(document.documentElement).colorScheme ?? '')
+    : '';
+  const bodyScheme = document.body
+    ? (window.getComputedStyle(document.body).colorScheme ?? '')
+    : '';
+  if (rootScheme.includes('dark') || bodyScheme.includes('dark')) {
+    return '#121212';
+  }
+
+  // Check 2: common data attribute conventions used by component libraries
+  const dataTheme =
+    document.documentElement?.getAttribute('data-theme') ??
+    document.documentElement?.getAttribute('data-color-scheme') ??
+    document.documentElement?.getAttribute('data-mode') ??
+    '';
+  if (dataTheme.toLowerCase().includes('dark')) {
+    return '#121212';
+  }
+
+  // Check 3: class-based dark mode on html or body
+  const rootCls = (document.documentElement?.className ?? '').toLowerCase();
+  const bodyCls = (document.body?.className ?? '').toLowerCase();
+  if (
+    rootCls.includes('dark') ||
+    bodyCls.includes('dark') ||
+    rootCls.includes('theme-dark') ||
+    bodyCls.includes('theme-dark')
+  ) {
+    return '#121212';
+  }
+
+  // Final fallback
+  return '#ffffff';
+}
+
+export const MAX_HISTORY_PER_URL = 10;
+
+export function normaliseHistoryUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    return (u.origin + u.pathname).replace(/\/$/, '') || u.origin;
+  } catch {
+    return url;
   }
 }

@@ -3,10 +3,14 @@ import { MessageType, type Message, type RequestAxeScanPayload } from '../shared
 import { detectComponent, type ComponentInfo } from './component-detector';
 import { getCssPath as generateSelector } from './aria-tree';
 import { buildSyntheticViolation } from '../shared/violation-utils';
-import { isSuspiciousLightOnWhite } from '../shared/utils';
-//import { IS_FIREFOX } from '../shared/platform';
+import { isSuspiciousLightOnWhite, getEffectiveBackground } from '../shared/utils';
+import { computeContrastRatio } from '../shared/colourMath';
 
 export let isAxeRunning = false;
+
+export function setAxeRunning(value: boolean): void {
+  isAxeRunning = value;
+}
 
 export async function waitForAxeIdle(timeoutMs = 10_000, intervalMs = 100): Promise<boolean> {
   if (!isAxeRunning) return true;
@@ -57,9 +61,8 @@ const enrichViolationsWithComponents = (violations: Result[]): Result[] =>
   }));
 
 export function detectUnlabelledSVGs(
-  existingViolationIds: Set<string>
+  _existingViolationIds?: Set<string>
 ): ReturnType<typeof buildSyntheticViolation> | null {
-  existingViolationIds;
   const svgs = document.querySelectorAll('svg');
   const missed: Array<{ selector: string; html: string; fix: string }> = [];
 
@@ -325,106 +328,6 @@ export function detectLabelIdMismatches(): Array<{
     console.warn('[A11y] detectLabelIdMismatches failed:', err);
   }
   return mismatches;
-}
-
-// TODO: consolidate getEffectiveBackground into src/shared/utils.ts
-function getEffectiveBackground(el: Element): string | null {
-  try {
-    let current: Element | null = el;
-    while (current) {
-      const bg = window.getComputedStyle(current).backgroundColor;
-      if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {
-        const alphaMatch = bg.match(
-          /rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)/
-        );
-        if (!alphaMatch || parseFloat(alphaMatch[1]!) >= 0.95) {
-          return bg;
-        }
-      }
-      current = current.parentElement;
-    }
-    if (document.documentElement) {
-      const htmlBg = window.getComputedStyle(document.documentElement).backgroundColor;
-      if (htmlBg && htmlBg !== 'rgba(0, 0, 0, 0)' && htmlBg !== 'transparent') {
-        return htmlBg;
-      }
-    }
-
-    // Check 1: computed color-scheme on root and body
-    const rootScheme = document.documentElement
-      ? (window.getComputedStyle(document.documentElement).colorScheme ?? '')
-      : '';
-    const bodyScheme = document.body
-      ? (window.getComputedStyle(document.body).colorScheme ?? '')
-      : '';
-    if (rootScheme.includes('dark') || bodyScheme.includes('dark')) {
-      return '#121212';
-    }
-
-    // Check 2: common data attribute conventions used by component libraries
-    const dataTheme =
-      document.documentElement?.getAttribute('data-theme') ??
-      document.documentElement?.getAttribute('data-color-scheme') ??
-      document.documentElement?.getAttribute('data-mode') ??
-      '';
-    if (dataTheme.toLowerCase().includes('dark')) {
-      return '#121212';
-    }
-
-    // Check 3: class-based dark mode on html or body
-    const rootCls = (document.documentElement?.className ?? '').toLowerCase();
-    const bodyCls = (document.body?.className ?? '').toLowerCase();
-    if (
-      rootCls.includes('dark') ||
-      bodyCls.includes('dark') ||
-      rootCls.includes('theme-dark') ||
-      bodyCls.includes('theme-dark')
-    ) {
-      return '#121212';
-    }
-
-    // Final fallback
-    return '#ffffff';
-  } catch {
-    // ignore
-  }
-  return null;
-}
-
-function computeContrastRatio(fg: string, bg: string): number {
-  // Parse rgb/rgba string or hex to [r,g,b] 0-255
-  const parse = (c: string): [number, number, number] => {
-    if (c.startsWith('#')) {
-      const hex = c.slice(1);
-      if (hex.length === 3) {
-        return [
-          parseInt(hex[0]! + hex[0]!, 16),
-          parseInt(hex[1]! + hex[1]!, 16),
-          parseInt(hex[2]! + hex[2]!, 16),
-        ];
-      }
-      if (hex.length >= 6) {
-        return [
-          parseInt(hex.slice(0, 2), 16),
-          parseInt(hex.slice(2, 4), 16),
-          parseInt(hex.slice(4, 6), 16),
-        ];
-      }
-    }
-    const m = c.match(/\d+/g)?.map(Number) ?? [0, 0, 0];
-    return [m[0] ?? 0, m[1] ?? 0, m[2] ?? 0];
-  };
-  const toLinear = (v: number): number => {
-    const s = v / 255;
-    return s <= 0.04045 ? s / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-  };
-  const lum = ([r, g, b]: [number, number, number]): number =>
-    0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
-
-  const L1 = lum(parse(fg));
-  const L2 = lum(parse(bg));
-  const [lighter, darker] = L1 > L2 ? [L1, L2] : [L2, L1];
-  return (lighter + 0.05) / (darker + 0.05);
 }
 
 function findMissedContrastElements(existingSelectors: Set<string>): Array<{
@@ -1947,7 +1850,6 @@ const _doScan = async (passedTabId?: number): Promise<Result[]> => {
         await chrome.storage.local.set({
           [`violations_${targetTabId}`]: enriched,
           [`needs_review_${targetTabId}`]: needsReviewList,
-          [`needsReview_${targetTabId}`]: needsReviewList,
         });
         console.debug(
           `[Content/Axe] Stored ${enriched.length} enriched violations and ${needsReviewList.length} needs-review for tab ${targetTabId}`

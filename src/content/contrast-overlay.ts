@@ -1,15 +1,9 @@
-import axe from 'axe-core';
 import type { Result } from 'axe-core';
 import { MessageType } from '../shared/messages';
-import { waitForAxeIdle } from './axe-runner';
-import {
-  hexToRgb,
-  relativeLuminance,
-  contrastRatio,
-  type RgbColour,
-} from '../popup/utils/colourMath';
-import { isSuspiciousLightOnWhite } from '../shared/utils';
-export { isSuspiciousLightOnWhite };
+import { waitForAxeIdle, setAxeRunning } from './axe-runner';
+import { hexToRgb, relativeLuminance, contrastRatio, type RgbColour } from '../shared/colourMath';
+import { isSuspiciousLightOnWhite, getEffectiveBackground } from '../shared/utils';
+export { isSuspiciousLightOnWhite, getEffectiveBackground };
 
 export const ROOT_ID = 'a11y-contrast-overlay';
 
@@ -35,10 +29,6 @@ export interface ContrastViolationItem {
   };
   message: string;
   suggestedFix: SuggestedFix | null;
-  _retried?: boolean;
-  _transitionStartHandler?: () => void;
-  _transitionEndHandler?: () => void;
-  _animationEndHandler?: () => void;
   _motionCleanup?: () => void;
 }
 
@@ -263,69 +253,6 @@ export function calculateSuggestedFix(
     originalFg: fgColorStr,
     text: `Suggested: ${chosenAction} foreground to ${finalHex}  (ratio would be ${finalRatio.toFixed(2)}:1)`,
   };
-}
-
-// TODO: consolidate getEffectiveBackground into src/shared/utils.ts
-export function getEffectiveBackground(el: Element): string {
-  try {
-    let current: Element | null = el;
-    while (current) {
-      const bg = window.getComputedStyle(current).backgroundColor;
-      if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {
-        const alphaMatch = bg.match(
-          /rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)/
-        );
-        if (!alphaMatch || parseFloat(alphaMatch[1]!) >= 0.95) {
-          return bg;
-        }
-      }
-      current = current.parentElement;
-    }
-    if (document.documentElement) {
-      const htmlBg = window.getComputedStyle(document.documentElement).backgroundColor;
-      if (htmlBg && htmlBg !== 'rgba(0, 0, 0, 0)' && htmlBg !== 'transparent') {
-        return htmlBg;
-      }
-    }
-  } catch {
-    // ignore
-  }
-
-  // Check 1: computed color-scheme on root and body
-  const rootScheme = document.documentElement
-    ? (window.getComputedStyle(document.documentElement).colorScheme ?? '')
-    : '';
-  const bodyScheme = document.body
-    ? (window.getComputedStyle(document.body).colorScheme ?? '')
-    : '';
-  if (rootScheme.includes('dark') || bodyScheme.includes('dark')) {
-    return '#121212';
-  }
-
-  // Check 2: common data attribute conventions used by component libraries
-  const dataTheme =
-    document.documentElement?.getAttribute('data-theme') ??
-    document.documentElement?.getAttribute('data-color-scheme') ??
-    document.documentElement?.getAttribute('data-mode') ??
-    '';
-  if (dataTheme.toLowerCase().includes('dark')) {
-    return '#121212';
-  }
-
-  // Check 3: class-based dark mode on html or body
-  const rootCls = (document.documentElement?.className ?? '').toLowerCase();
-  const bodyCls = (document.body?.className ?? '').toLowerCase();
-  if (
-    rootCls.includes('dark') ||
-    bodyCls.includes('dark') ||
-    rootCls.includes('theme-dark') ||
-    bodyCls.includes('theme-dark')
-  ) {
-    return '#121212';
-  }
-
-  // Final fallback
-  return '#ffffff';
 }
 
 // DOM Helpers
@@ -901,7 +828,8 @@ export class ContrastOverlayInstance {
 
       if (containersToScan.length === 0) return;
 
-      const axeInstance = (typeof window !== 'undefined' && (window as any).axe) || axe;
+      // axe is injected into this isolated world by the background script
+      const axeInstance = typeof window !== 'undefined' ? (window as any).axe : undefined;
       if (!axeInstance?.run) return;
 
       const idle = await waitForAxeIdle(10_000);
@@ -912,6 +840,7 @@ export class ContrastOverlayInstance {
 
       for (const container of containersToScan) {
         let results: { violations: any[] } = { violations: [] };
+        setAxeRunning(true);
         try {
           results = await axeInstance.run(container as HTMLElement, {
             runOnly: {
@@ -921,6 +850,8 @@ export class ContrastOverlayInstance {
           });
         } catch {
           continue;
+        } finally {
+          setAxeRunning(false);
         }
 
         for (const violation of results.violations || []) {
@@ -1129,7 +1060,7 @@ export class ContrastOverlayInstance {
     let contrastResults: Result[] = [];
 
     try {
-      const axeInstance = (typeof window !== 'undefined' && (window as any).axe) || axe;
+      const axeInstance = typeof window !== 'undefined' ? (window as any).axe : undefined;
       if (axeInstance?.run) {
         // Wait for any in-progress axe scan to finish before starting ours
         const idle = await waitForAxeIdle(15_000);
@@ -1138,39 +1069,36 @@ export class ContrastOverlayInstance {
             '[Contrast Overlay] Timed out waiting for axe to become idle, skipping scan'
           );
         } else {
-          const axeResults = await axeInstance.run(document, {
-            runOnly: {
-              type: 'rule',
-              values: ['color-contrast', 'color-contrast-enhanced'],
-            },
-            resultTypes: ['violations'],
-          });
-          contrastResults = axeResults.violations || [];
+          setAxeRunning(true);
+          try {
+            const axeResults = await axeInstance.run(document, {
+              runOnly: {
+                type: 'rule',
+                values: ['color-contrast', 'color-contrast-enhanced'],
+              },
+              resultTypes: ['violations'],
+            });
+            contrastResults = axeResults.violations || [];
+          } finally {
+            setAxeRunning(false);
+          }
         }
       }
     } catch (err) {
       console.warn('[Contrast Overlay] axe run failed:', err);
     }
 
-    // If axe run returned nothing, try storage as fallback
+    // If axe is unavailable or returned nothing, fall back to this tab's stored results
     if (contrastResults.length === 0) {
       try {
-        if (typeof chrome !== 'undefined' && chrome.storage?.local) {
-          const stored = await chrome.storage.local.get(null);
-          for (const [key, value] of Object.entries(stored)) {
-            if (
-              (key.startsWith('violations_') || key === 'a11y_violations') &&
-              Array.isArray(value) &&
-              value.length > 0
-            ) {
-              const filtered = (value as Result[]).filter(
-                (v) => v.id === 'color-contrast' || v.id === 'color-contrast-enhanced'
-              );
-              if (filtered.length > 0) {
-                contrastResults = filtered;
-                break;
-              }
-            }
+        if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+          const response = await chrome.runtime.sendMessage({
+            type: MessageType.REQUEST_LATEST_RESULTS,
+          });
+          if (Array.isArray(response?.violations)) {
+            contrastResults = (response.violations as Result[]).filter(
+              (v) => v.id === 'color-contrast' || v.id === 'color-contrast-enhanced'
+            );
           }
         }
       } catch {
@@ -2130,7 +2058,11 @@ export class ContrastOverlayInstance {
     }
   }
 
-  public destroy(): void {
+  /**
+   * @param persist when true (user-initiated close), sync the disabled state to
+   *   storage and notify the runtime. Pass false for internal teardown/re-init.
+   */
+  public destroy(persist = true): void {
     if (this.state.destroyed) return;
     this.state.destroyed = true;
 
@@ -2157,17 +2089,6 @@ export class ContrastOverlayInstance {
       if (item._motionCleanup) {
         item._motionCleanup();
         delete item._motionCleanup;
-      }
-      if (item.element) {
-        if (item._transitionStartHandler) {
-          item.element.removeEventListener('transitionstart', item._transitionStartHandler);
-        }
-        if (item._transitionEndHandler) {
-          item.element.removeEventListener('transitionend', item._transitionEndHandler);
-        }
-        if (item._animationEndHandler) {
-          item.element.removeEventListener('animationend', item._animationEndHandler);
-        }
       }
     });
 
@@ -2199,6 +2120,8 @@ export class ContrastOverlayInstance {
       activeOverlayInstance = null;
     }
 
+    if (!persist) return;
+
     // Improvement 6: Sync state with extension storage and notify runtime
     try {
       if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
@@ -2222,7 +2145,7 @@ export class ContrastOverlayInstance {
 export async function toggleContrastOverlay(enabled: boolean): Promise<void> {
   if (enabled) {
     if (activeOverlayInstance) {
-      activeOverlayInstance.destroy();
+      activeOverlayInstance.destroy(false);
     }
     activeOverlayInstance = new ContrastOverlayInstance();
     await activeOverlayInstance.init();
@@ -2238,9 +2161,10 @@ export function isContrastOverlayActive(): boolean {
   return activeOverlayInstance !== null && !activeOverlayInstance.state.destroyed;
 }
 
+/** Internal teardown (e.g. extension update) — does not change the saved setting. */
 export function destroyContrastOverlay(): void {
   if (activeOverlayInstance) {
-    activeOverlayInstance.destroy();
+    activeOverlayInstance.destroy(false);
     activeOverlayInstance = null;
   }
 }

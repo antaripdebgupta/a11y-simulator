@@ -1,15 +1,5 @@
 import type { Message } from './messages';
 
-export const sendToBackground = async <T = unknown>(message: Message): Promise<T | null> => {
-  try {
-    const response = await chrome.runtime.sendMessage(message);
-    return response as T;
-  } catch (error) {
-    console.error('Error sending message to background:', error);
-    return null;
-  }
-};
-
 const isConnectionError = (error: unknown): boolean => {
   const msg = error instanceof Error ? error.message : String(error);
   return (
@@ -47,14 +37,4 @@ export const sendToActiveTab = async <T = unknown>(message: Message): Promise<T 
     }
     return null;
   }
-};
-
-export const onMessage = (
-  callback: (
-    message: Message,
-    sender: chrome.runtime.MessageSender,
-    sendResponse: (response?: unknown) => void
-  ) => void | boolean
-): void => {
-  chrome.runtime.onMessage.addListener(callback);
 };

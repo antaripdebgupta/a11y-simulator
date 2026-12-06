@@ -12,7 +12,7 @@
    - HIGHLIGHT_ELEMENT → sent from child components (ViolationCard / AriaTreeNodeItem)
  */
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { Result } from 'axe-core';
 import {
   MessageType,
@@ -24,6 +24,7 @@ import { sendToActiveTab } from '../shared/messaging';
 import { splitViolations } from '../shared/wcag-criteria';
 import { CHECKLIST_ITEMS } from '../shared/checklist-items';
 import { normaliseChecklistUrl, type ScanHistoryEntry } from '../shared/storage';
+import { MAX_HISTORY_PER_URL, normaliseHistoryUrl } from '../shared/utils';
 import ErrorBoundary from './components/ErrorBoundary';
 import { RecoveryBoundary } from '../shared/RecoveryBoundary';
 import { CopyMarkdownButton } from './components/CopyMarkdownButton';
@@ -36,16 +37,13 @@ import { CrawlTab } from './CrawlTab';
 
 type ActiveTab = 'violations' | 'aria-tree' | 'score' | 'crawl' | 'checklist';
 
-const MAX_HISTORY_PER_URL = 10;
-
-function normaliseHistoryUrl(url: string): string {
-  try {
-    const u = new URL(url);
-    return (u.origin + u.pathname).replace(/\/$/, '') || u.origin;
-  } catch {
-    return url;
-  }
-}
+const TABS: ReadonlyArray<{ id: ActiveTab; label: string }> = [
+  { id: 'violations', label: 'Violations Report' },
+  { id: 'aria-tree', label: 'ARIA Tree' },
+  { id: 'score', label: 'Score' },
+  { id: 'crawl', label: 'Crawl' },
+  { id: 'checklist', label: 'Checklist' },
+];
 
 const truncateUrl = (url: string, maxLen = 40): string =>
   url.length <= maxLen ? url : `${url.slice(0, maxLen - 1)}…`;
@@ -120,6 +118,26 @@ const EmptyStateIcon: React.FC = () => (
 
 export const SidePanel: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('violations');
+
+  // WAI-ARIA tabs pattern: Arrow/Home/End move selection and focus (automatic activation)
+  const handleTabListKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      const idx = TABS.findIndex((t) => t.id === activeTab);
+      let next = idx;
+      if (e.key === 'ArrowRight') next = (idx + 1) % TABS.length;
+      else if (e.key === 'ArrowLeft') next = (idx - 1 + TABS.length) % TABS.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = TABS.length - 1;
+      else return;
+      e.preventDefault();
+      const tab = TABS[next];
+      if (!tab) return;
+      const id = tab.id;
+      setActiveTab(id);
+      document.getElementById(`tab-${id}`)?.focus();
+    },
+    [activeTab]
+  );
   const [violations, setViolations] = useState<Result[]>([]);
   const [needsReview, setNeedsReview] = useState<Result[]>([]);
   const [scanTime, setScanTime] = useState<Date | null>(null);
@@ -129,7 +147,7 @@ export const SidePanel: React.FC = () => {
   const [scanError, setScanError] = useState<string | null>(null);
 
   // Derive counts from violations:
-  const { wcag } = splitViolations(violations);
+  const wcag = useMemo(() => splitViolations(violations).wcag, [violations]);
   const sidePanelCounts = useMemo(() => computeSeverityCounts(wcag), [wcag]);
 
   const [scanHistory, setScanHistory] = useState<ScanHistoryEntry[]>([]);
@@ -168,7 +186,7 @@ export const SidePanel: React.FC = () => {
     return () => {
       chrome.storage.onChanged.removeListener(handleStorageChange);
     };
-  }, [loadHistory]);
+  }, [loadHistory, pageUrl]); // pageUrl: reload when the active tab changes
 
   const scoreDelta = useMemo(() => {
     if (scanHistory.length < 2) return null;
@@ -209,7 +227,7 @@ export const SidePanel: React.FC = () => {
     return () => {
       chrome.storage.onChanged.removeListener(onChanged);
     };
-  }, []);
+  }, [pageUrl]); // recompute when the active tab changes
 
   const loadIgnored = useCallback(async () => {
     try {
@@ -233,13 +251,28 @@ export const SidePanel: React.FC = () => {
     };
   }, [loadIgnored]);
 
+  // Track the active tab: initial load, tab switches, and navigations (M7)
   useEffect(() => {
-    chrome.tabs
-      .query({ active: true, currentWindow: true })
-      .then(([tab]) => {
-        if (tab?.url) setPageUrl(tab.url);
-      })
-      .catch(console.error);
+    const refresh = () => {
+      chrome.tabs
+        .query({ active: true, currentWindow: true })
+        .then(([tab]) => {
+          if (tab?.url) setPageUrl(tab.url);
+        })
+        .catch(console.error);
+    };
+    refresh();
+
+    const onActivated = () => refresh();
+    const onUpdated = (_tabId: number, info: { status?: string }, tab: chrome.tabs.Tab) => {
+      if (info.status === 'complete' && tab.active) refresh();
+    };
+    chrome.tabs.onActivated?.addListener(onActivated);
+    chrome.tabs.onUpdated?.addListener(onUpdated);
+    return () => {
+      chrome.tabs.onActivated?.removeListener(onActivated);
+      chrome.tabs.onUpdated?.removeListener(onUpdated);
+    };
   }, []);
 
   // Axe scan
@@ -267,6 +300,9 @@ export const SidePanel: React.FC = () => {
     }
   }, [isScanning, pageUrl]);
 
+  const runScanRef = useRef(runScan);
+  runScanRef.current = runScan;
+
   useEffect(() => {
     let isMounted = true;
     const loadCachedOrScan = async () => {
@@ -275,11 +311,8 @@ export const SidePanel: React.FC = () => {
           type: MessageType.REQUEST_LATEST_RESULTS,
         });
         if (!isMounted) return;
-        if (
-          response?.violations &&
-          Array.isArray(response.violations) &&
-          response.violations.length > 0
-        ) {
+        // null = never scanned; [] = scanned and clean (a valid cache hit)
+        if (Array.isArray(response?.violations)) {
           setViolations(response.violations as Result[]);
           if (response.needsReview && Array.isArray(response.needsReview)) {
             setNeedsReview(response.needsReview as Result[]);
@@ -296,15 +329,21 @@ export const SidePanel: React.FC = () => {
         console.debug('[SidePanel] Failed to load cached results, falling back to live scan:', err);
       }
       // No cached results — fall back to a live scan
-      if (isMounted && !isUnscannableUrl(pageUrl)) {
-        void runScan();
+      if (!isMounted) return;
+      if (isUnscannableUrl(pageUrl)) {
+        // Don't keep showing the previous tab's results
+        setViolations([]);
+        setNeedsReview([]);
+        return;
       }
+      void runScanRef.current();
     };
     void loadCachedOrScan();
     return () => {
       isMounted = false;
     };
-  }, [runScan, pageUrl]);
+    // runScan intentionally read via ref to avoid a rescan loop
+  }, [pageUrl]);
 
   useEffect(() => {
     const listener = (message: Message): void => {
@@ -337,17 +376,14 @@ export const SidePanel: React.FC = () => {
             const tabId = tab?.id;
             if (typeof tabId === 'number' && tabId > 0) {
               const key = `violations_${tabId}`;
-              const nrKey1 = `needs_review_${tabId}`;
-              const nrKey2 = `needsReview_${tabId}`;
+              const nrKey = `needs_review_${tabId}`;
               if (changes[key] && Array.isArray(changes[key].newValue)) {
                 setViolations(changes[key].newValue as Result[]);
                 setScanTime(new Date());
                 setIsScanning(false);
               }
-              if (changes[nrKey1] && Array.isArray(changes[nrKey1].newValue)) {
-                setNeedsReview(changes[nrKey1].newValue as Result[]);
-              } else if (changes[nrKey2] && Array.isArray(changes[nrKey2].newValue)) {
-                setNeedsReview(changes[nrKey2].newValue as Result[]);
+              if (changes[nrKey] && Array.isArray(changes[nrKey].newValue)) {
+                setNeedsReview(changes[nrKey].newValue as Result[]);
               }
             }
           })
@@ -452,66 +488,33 @@ export const SidePanel: React.FC = () => {
         )}
 
         <main className="sidepanel__main" aria-label="Accessibility scan results">
-          <nav className="sidepanel__tabbar" role="tablist" aria-label="Side panel sections">
-            <button
-              className={`sidepanel__tab${activeTab === 'violations' ? ' sidepanel__tab--active' : ''}`}
-              role="tab"
-              aria-selected={activeTab === 'violations'}
-              aria-controls="panel-violations"
-              id="tab-violations"
-              onClick={() => setActiveTab('violations')}
-              type="button"
-            >
-              Violations Report
-            </button>
-            <button
-              className={`sidepanel__tab${activeTab === 'aria-tree' ? ' sidepanel__tab--active' : ''}`}
-              role="tab"
-              aria-selected={activeTab === 'aria-tree'}
-              aria-controls="panel-aria-tree"
-              id="tab-aria-tree"
-              onClick={() => setActiveTab('aria-tree')}
-              type="button"
-            >
-              ARIA Tree
-            </button>
-            <button
-              className={`sidepanel__tab${activeTab === 'score' ? ' sidepanel__tab--active' : ''}`}
-              role="tab"
-              aria-selected={activeTab === 'score'}
-              aria-controls="panel-score"
-              id="tab-score"
-              onClick={() => setActiveTab('score')}
-              type="button"
-            >
-              Score
-            </button>
-            <button
-              className={`sidepanel__tab${activeTab === 'crawl' ? ' sidepanel__tab--active' : ''}`}
-              role="tab"
-              aria-selected={activeTab === 'crawl'}
-              aria-controls="panel-crawl"
-              id="tab-crawl"
-              onClick={() => setActiveTab('crawl')}
-              type="button"
-            >
-              Crawl
-            </button>
-            <button
-              className={`sidepanel__tab${activeTab === 'checklist' ? ' sidepanel__tab--active' : ''}`}
-              role="tab"
-              aria-selected={activeTab === 'checklist'}
-              aria-controls="panel-checklist"
-              id="tab-checklist"
-              onClick={() => setActiveTab('checklist')}
-              type="button"
-            >
-              Checklist
-              <span className="tab-badge tab-badge--blue">
-                {checklistDoneCount}/{CHECKLIST_ITEMS.length}
-              </span>
-            </button>
-          </nav>
+          <div
+            className="sidepanel__tabbar"
+            role="tablist"
+            aria-label="Side panel sections"
+            onKeyDown={handleTabListKeyDown}
+          >
+            {TABS.map(({ id, label }) => (
+              <button
+                key={id}
+                id={`tab-${id}`}
+                className={`sidepanel__tab${activeTab === id ? ' sidepanel__tab--active' : ''}`}
+                role="tab"
+                aria-selected={activeTab === id}
+                aria-controls={`panel-${id}`}
+                tabIndex={activeTab === id ? 0 : -1}
+                onClick={() => setActiveTab(id)}
+                type="button"
+              >
+                {label}
+                {id === 'checklist' && (
+                  <span className="tab-badge tab-badge--blue">
+                    {checklistDoneCount}/{CHECKLIST_ITEMS.length}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
 
           <section
             id="panel-violations"

@@ -3,6 +3,9 @@ import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { copyFileSync, mkdirSync, existsSync } from 'fs';
 import type { Plugin } from 'vite';
+import { createRequire } from 'node:module';
+
+const axeVersion: string = createRequire(import.meta.url)('axe-core/package.json').version;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -42,6 +45,7 @@ const target = (process.env.BUILD_TARGET ?? 'chrome') as 'chrome' | 'firefox';
 export default defineConfig({
   define: {
     __BUILD_TARGET__: JSON.stringify(target),
+    __AXE_VERSION__: JSON.stringify(axeVersion),
   },
   publicDir: false,
   plugins: [copyCssPlugin()],
