@@ -1,62 +1,149 @@
-# A11y Simulator — WCAG Accessibility Tester
+# A11y Simulator
 
-![WCAG 2.0 / 2.1 / 2.2 AA](https://img.shields.io/badge/WCAG_2.0_%2F_2.1_%2F_2.2-AA-1d4ed8?style=flat-square)
-![Manifest V3](https://img.shields.io/badge/Manifest-V3-7c3aed?style=flat-square)
-
-A Chrome DevTools companion that brings real-time WCAG 2.0 / 2.1 / 2.2 violation scanning, tab order visualisation, screen reader simulation, keyboard-only mode, and colour blindness emulation into a single zero-configuration browser extension. A11y Simulator targets developers and QA engineers who need to catch accessibility regressions during development, not after. Unlike axe DevTools, it requires no account and no browser devtools panel; unlike WAVE, it does not inject a visual toolbar that reflows the page — all overlays are non-destructive and can be toggled off at any time.
+A Manifest V3 browser extension for Chrome and Firefox that runs local WCAG accessibility audits (`axe-core` plus custom rules), renders non-destructive page simulation overlays, provides a manual audit checklist, crawls multiple pages on a site, and exports reports in Markdown, JSON, Compact JSON, CSV, and VPAT HTML formats.
 
 ---
 
 ## Features
 
-| Feature                        | Description                                                                                                                                                                                                  | WCAG Coverage                                                                  |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| **WCAG Scanner**               | Runs axe-core on the active page and reports violations grouped by WCAG success criterion. Badge updates live via a MutationObserver loop.                                                                   | 1.1.1, 1.3.1, 1.4.3, 1.4.11, 2.4.2, 4.1.1, 4.1.2, and all other axe-core rules |
-| **Tab Order Visualiser**       | Queries all focusable elements using `TreeWalker`, sorts them by DOM order, and overlays numbered badges that match the natural tab sequence.                                                                | 1.3.2 Meaningful Sequence, 2.4.3 Focus Order, 2.4.7 Focus Visible              |
-| **Screen Reader Simulator**    | Announces the ARIA role, accessible name, heading level, and state of the focused element via the Web Speech API on each `focus` event. Speech rate is platform-adjusted (1.0 on Linux, 1.4 on Windows).     | 1.3.1 Info and Relationships, 4.1.2 Name, Role, Value, 4.1.3 Status Messages   |
-| **Keyboard-Only Mode**         | Intercepts and cancels `mousedown`, `mouseup`, `click`, and `contextmenu` events, forcing all interaction through keyboard input.                                                                            | 2.1.1 Keyboard, 2.1.2 No Keyboard Trap                                         |
-| **Colour Blindness Emulation** | Injects an SVG `<filter>` with a clinically-derived `feColorMatrix` onto `document.documentElement` for deuteranopia, protanopia, tritanopia, and achromatopsia. An on-page indicator shows the active mode. | 1.4.1 Use of Colour, 1.4.3 Contrast (Minimum)                                  |
+### Page simulation tools
+
+| Feature                        | Description                                                                                                                      | Docs                                                                         |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| **Tab Order Visualiser**       | Overlays numbered focus-sequence badges on visible focusable elements and flags positive `tabindex` and visual order jumps.      | [Tab Order Visualiser](docs/features/02-tab-order-visualiser.md)             |
+| **Contrast Overlay**           | Highlights failing AA and AAA text contrast elements on the page with bounding boxes, toolbar filters, and suggested hex fixes.  | [Contrast Overlay](docs/features/03-contrast-overlay.md)                     |
+| **Screen Reader Simulator**    | Speaks focused element name, ARIA role, heading level, and interactive states via the Web Speech API.                            | [Screen Reader Simulator](docs/features/04-screen-reader-simulator.md)       |
+| **Keyboard-Only Mode**         | Blocks pointer events on page content, enforces focus rings, injects a skip link if absent, and shows a floating keyboard guide. | [Keyboard-Only Mode](docs/features/05-keyboard-only-mode.md)                 |
+| **Focus Indicators**           | Marks focusable elements and highlights visible vs missing focus styles on `focusin`.                                            | [Focus Indicators](docs/features/06-focus-indicators.md)                     |
+| **Reading Order**              | **Coming soon (disabled)** — UI switch is disabled and `ReadingOrderOverlay.enable()` is a no-op.                                | [Reading Order (Disabled)](docs/features/07-reading-order-disabled.md)       |
+| **Colour Blindness Emulation** | Applies deuteranopia, protanopia, tritanopia, or achromatopsia visual filters with an on-page mode badge.                        | [Colour Blindness Emulation](docs/features/08-colour-blindness-emulation.md) |
+
+### Other popup tools
+
+| Feature                         | Description                                                                                                                  | Docs                                                                            |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| **Contrast Checker**            | Interactive foreground/background hex contrast calculator with WCAG AA/AAA/UI badges, colour swap, and `EyeDropper` support. | [Contrast Checker](docs/features/09-contrast-checker.md)                        |
+| **Live Badge, Score & History** | Shows per-tab toolbar badge counts, popup severity breakdown, score (0–100) and grade (A–F), and per-URL scan history.       | [Live Badge, Score & History](docs/features/10-live-badge-score-and-history.md) |
+
+### Side panel tabs
+
+| Feature                              | Description                                                                                                                          | Docs                                                                                   |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| **WCAG Scanner & Violations Report** | Runs `axe-core` and custom rules, groups by WCAG 2.0/2.1/2.2 or component/page section, filters, highlights, and ignores violations. | [WCAG Scanner & Violations Report](docs/features/01-wcag-scanner-violations-report.md) |
+| **ARIA Tree**                        | Displays an interactive accessibility tree (capped at 300 nodes / depth 6) with Smart, Issues only, and All filters.                 | [ARIA Tree](docs/features/11-aria-tree.md)                                             |
+| **Score Tab**                        | Renders the circular score ring, severity penalty table, and per-page scan history with score deltas.                                | [Score Tab](docs/features/12-score-tab.md)                                             |
+| **Site Crawler**                     | Crawls up to 50 pages in a background tab in BFS order with `robots.txt`, exclude patterns, and destructive-link guards.             | [Site Crawler](docs/features/13-site-crawler.md)                                       |
+| **Manual Checklist**                 | 37 manual WCAG checks across 7 categories with per-URL progress tracking and reset.                                                  | [Manual Checklist](docs/features/14-manual-checklist.md)                               |
+
+### Output features
+
+| Feature                                     | Description                                                                                                                      | Docs                                                                                |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| **Export (Markdown, JSON, CSV, VPAT HTML)** | Copies audit summaries as Markdown, downloads JSON / Compact JSON / CSV reports, and exports standalone VPAT HTML crawl reports. | [Export: Markdown, Reports & VPAT](docs/features/15-export-markdown-report-vpat.md) |
+
+### Code-fix suggestions
+
+Supported violation cards include an expandable **How to fix** panel with copyable HTML, CSS, or JavaScript remediation snippets for 26 rules (guidance only, not automatic DOM edits). See [Code-Fix Suggestions](docs/features/17-code-fix-suggestions.md).
+
+| Feature                        | Description                                                                                                                      | Docs                                                                         |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| **Tab Order Visualiser**       | Overlays numbered focus-sequence badges on visible focusable elements and flags positive `tabindex` and visual order jumps.      | [Tab Order Visualiser](docs/features/02-tab-order-visualiser.md)             |
+| **Contrast Overlay**           | Highlights failing AA and AAA text contrast elements on the page with bounding boxes, toolbar filters, and suggested hex fixes.  | [Contrast Overlay](docs/features/03-contrast-overlay.md)                     |
+| **Screen Reader Simulator**    | Speaks focused element name, ARIA role, heading level, and interactive states via the Web Speech API.                            | [Screen Reader Simulator](docs/features/04-screen-reader-simulator.md)       |
+| **Keyboard-Only Mode**         | Blocks pointer events on page content, enforces focus rings, injects a skip link if absent, and shows a floating keyboard guide. | [Keyboard-Only Mode](docs/features/05-keyboard-only-mode.md)                 |
+| **Focus Indicators**           | Marks focusable elements and highlights visible vs missing focus styles on `focusin`.                                            | [Focus Indicators](docs/features/06-focus-indicators.md)                     |
+| **Reading Order**              | **Coming soon (disabled)** — UI switch is disabled and `ReadingOrderOverlay.enable()` is a no-op.                                | [Reading Order (Disabled)](docs/features/07-reading-order-disabled.md)       |
+| **Colour Blindness Emulation** | Applies deuteranopia, protanopia, tritanopia, or achromatopsia visual filters with an on-page mode badge.                        | [Colour Blindness Emulation](docs/features/08-colour-blindness-emulation.md) |
+
+### Other popup tools
+
+| Feature                         | Description                                                                                                                  | Docs                                                                            |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| **Contrast Checker**            | Interactive foreground/background hex contrast calculator with WCAG AA/AAA/UI badges, colour swap, and `EyeDropper` support. | [Contrast Checker](docs/features/09-contrast-checker.md)                        |
+| **Live Badge, Score & History** | Shows per-tab toolbar badge counts, popup severity breakdown, score (0–100) and grade (A–F), and per-URL scan history.       | [Live Badge, Score & History](docs/features/10-live-badge-score-and-history.md) |
+
+### Side panel tabs
+
+| Feature                              | Description                                                                                                                          | Docs                                                                                   |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| **WCAG Scanner & Violations Report** | Runs `axe-core` and custom rules, groups by WCAG 2.0/2.1/2.2 or component/page section, filters, highlights, and ignores violations. | [WCAG Scanner & Violations Report](docs/features/01-wcag-scanner-violations-report.md) |
+| **ARIA Tree**                        | Displays an interactive accessibility tree (capped at 300 nodes / depth 6) with Smart, Issues only, and All filters.                 | [ARIA Tree](docs/features/11-aria-tree.md)                                             |
+| **Score Tab**                        | Renders the circular score ring, severity penalty table, and per-page scan history with score deltas.                                | [Score Tab](docs/features/12-score-tab.md)                                             |
+| **Site Crawler**                     | Crawls up to 50 pages in a background tab in BFS order with `robots.txt`, exclude patterns, and destructive-link guards.             | [Site Crawler](docs/features/13-site-crawler.md)                                       |
+| **Manual Checklist**                 | 37 manual WCAG checks across 7 categories with per-URL progress tracking and reset.                                                  | [Manual Checklist](docs/features/14-manual-checklist.md)                               |
+
+### Output features
+
+| Feature                                     | Description                                                                                                                      | Docs                                                                                |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| **Export (Markdown, JSON, CSV, VPAT HTML)** | Copies audit summaries as Markdown, downloads JSON / Compact JSON / CSV reports, and exports standalone VPAT HTML crawl reports. | [Export: Markdown, Reports & VPAT](docs/features/15-export-markdown-report-vpat.md) |
+
+### Code-fix suggestions
+
+Supported violation cards include an expandable **How to fix** panel with copyable HTML, CSS, or JavaScript remediation snippets for 26 rules (guidance only, not automatic DOM edits). See [Code-Fix Suggestions](docs/features/17-code-fix-suggestions.md).
+
+---
+
+## Browser support
+
+A11y Simulator runs in **Chrome** (using the native Side Panel via `side_panel`) and **Firefox** (`109.0+` per `public/manifest.firefox.json`, using the Sidebar via `sidebar_action`). No minimum Chrome version is declared in `public/manifest.json`. See [Chrome and Firefox Support](docs/features/16-chrome-and-firefox-support.md) for all platform differences.
 
 ---
 
 ## Architecture
 
-```mermaid
-flowchart TD
-    User([User])
+The extension is split across three Manifest V3 runtime contexts: a background service worker (`src/background/`) that injects `axe-core`, updates badges/history, and runs the site crawler; an IIFE content script (`src/content/`) that runs custom DOM rules, observes mutations, builds the ARIA tree, and renders page overlays; and React 19 extension pages (`src/popup/` and `src/sidepanel/`) backed by shared TypeScript utilities (`src/shared/`). Contexts communicate through typed `chrome.runtime` / `chrome.tabs` messages and persist preferences in `chrome.storage.sync` and scan/crawl/checklist data in `chrome.storage.local`. See [docs/architecture.md](docs/architecture.md) for full details.
 
-    subgraph Extension["Chrome Extension (MV3)"]
-        Popup["Popup\n(React UI)"]
-        SidePanel["Side Panel\n(ARIA Tree / Violations)"]
-        SW["Background\nService Worker"]
-
-        subgraph Content["Content Script — Isolated World (IIFE)"]
-            Scanner["WCAG Scanner\n(axe-core)"]
-            TabOrder["Tab Order\nVisualiser"]
-            ScreenReader["Screen Reader\nSimulator"]
-            KeyboardMode["Keyboard-Only\nMode"]
-            ColourBlind["Colour Blindness\nEmulation"]
-        end
-    end
-
-    PageDOM["Page DOM"]
-    Storage[("chrome.storage")]
-
-    User -->|click icon| Popup
-    User -->|open panel| SidePanel
-    Popup -- chrome.runtime.sendMessage --> SW
-    SidePanel -- chrome.runtime.sendMessage --> SW
-    SW -- chrome.tabs.sendMessage --> Content
-    Content -- chrome.runtime.sendMessage --> SW
-    SW <--> Storage
-    Popup <--> Storage
-
-    Scanner -->|reads / observes| PageDOM
-    TabOrder -->|overlays badges| PageDOM
-    ScreenReader -->|Web Speech API| PageDOM
-    KeyboardMode -->|intercepts events| PageDOM
-    ColourBlind -->|SVG filter| PageDOM
+```text
+src/
+├── background/   # Service worker, axe-core scripting runner, multi-page crawler
+├── content/      # Injected IIFE script, custom rules, overlays, simulators, ARIA tree, CSS
+├── popup/        # React popup UI, settings, contrast checker, export utilities
+├── sidepanel/    # React side panel / sidebar with 5 report tabs
+└── shared/       # Constants, message types, storage, scoring, WCAG maps, code fixes, platform
 ```
+
+```mermaid
+flowchart LR
+    Pages["Extension Pages (Popup & Side Panel / Sidebar)"]
+    SW["Background Service Worker"]
+    CS["Content Script (Isolated World IIFE)"]
+    Storage[("chrome.storage (sync & local)")]
+    DOM["Target Page DOM"]
+
+    Pages <-->|"chrome.runtime / chrome.tabs messages"| SW
+    Pages <-->|"chrome.tabs.sendMessage"| CS
+    SW <-->|"chrome.scripting & chrome.tabs"| CS
+    Pages <--> Storage
+    SW <--> Storage
+    CS <--> Storage
+    CS <-->|"reads / overlays"| DOM
+```
+
+---
+
+## Documentation
+
+- [Architecture](docs/architecture.md) — Runtime contexts, message protocol, storage schema, scan/crawl lifecycles, build pipeline, and security model.
+- [01 — WCAG Scanner & Violations Report](docs/features/01-wcag-scanner-violations-report.md) — `axe-core`, custom rules, WCAG 2.0/2.1/2.2 grouping, component/section views, highlighting, and ignore persistence.
+- [02 — Tab Order Visualiser](docs/features/02-tab-order-visualiser.md) — Focusable element ordering, positive `tabindex` badges, and visual order mismatch detection.
+- [03 — Contrast Overlay](docs/features/03-contrast-overlay.md) — On-page AA/AAA contrast boxes, inspector card, suggested fixes, and Escape dismissal sync.
+- [04 — Screen Reader Simulator](docs/features/04-screen-reader-simulator.md) — Web Speech API focus announcements and platform-adjusted speech rate.
+- [05 — Keyboard-Only Mode](docs/features/05-keyboard-only-mode.md) — Pointer blocking, keyboard activation, skip-link injection, and floating Keyboard Guide panel.
+- [06 — Focus Indicators](docs/features/06-focus-indicators.md) — Focus ring tracking and missing focus-style detection via off-screen clone comparison.
+- [07 — Reading Order (Disabled)](docs/features/07-reading-order-disabled.md) — Current disabled status ("Coming soon") and existing dormant overlay code.
+- [08 — Colour Blindness Emulation](docs/features/08-colour-blindness-emulation.md) — Chrome SVG `feColorMatrix` filters and Firefox CSS approximations.
+- [09 — Contrast Checker](docs/features/09-contrast-checker.md) — Popup foreground/background contrast calculator and `EyeDropper` integration.
+- [10 — Live Badge, Score & History](docs/features/10-live-badge-score-and-history.md) — Toolbar badge states, score formula, severity breakdown, and 200-entry scan history.
+- [11 — ARIA Tree](docs/features/11-aria-tree.md) — Collapsible accessibility tree with Smart/Issues/All filters and element highlighting.
+- [12 — Score Tab](docs/features/12-score-tab.md) — Circular score badge, severity penalty table, and per-URL history deltas.
+- [13 — Site Crawler](docs/features/13-site-crawler.md) — Multi-page background BFS crawler, `robots.txt`, safety excludes, and node scrubbing.
+- [14 — Manual Checklist](docs/features/14-manual-checklist.md) — 37 manual WCAG checks across 7 categories persisted per normalised URL.
+- [15 — Export: Markdown, Reports & VPAT](docs/features/15-export-markdown-report-vpat.md) — Clipboard Markdown, JSON / Compact JSON / CSV downloads, and VPAT HTML reports.
+- [16 — Chrome and Firefox Support](docs/features/16-chrome-and-firefox-support.md) — Manifest differences, `platform.ts`, and target build/packaging pipeline.
+- [17 — Code-Fix Suggestions](docs/features/17-code-fix-suggestions.md) — Copyable remediation snippets for 26 rules in `src/shared/code-fixes.ts`.
+- [Multi-Page Crawl Reference](docs/crawl.md) — User guide and walkthrough for the site-wide crawler.
+- [End-to-End Testing Guide](docs/testing.md) — Playwright E2E architecture, commands, fixtures, and conventions.
 
 ---
 
@@ -70,71 +157,97 @@ cd a11y-simulator
 # 2 — Install dependencies
 npm install
 
-# 3 — Build
-npm run build
-
-# 4 — Load the extension in Chrome
-# Open chrome://extensions, enable Developer mode,
-# click "Load unpacked", and select the dist/ folder.
+# 3 — Build for Chrome (dist-chrome/) or Firefox (dist-firefox/)
+npm run build:chrome
+# or: npm run build:firefox
+# or: npm run build:all
 ```
 
-After loading, pin the extension from the Chrome toolbar. Navigate to any page and click the A11y Simulator icon to open the popup.
+### Load the extension
+
+- **Chrome**: Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the `dist-chrome/` folder.
+- **Firefox**: Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select `dist-firefox/manifest.json`.
 
 ---
 
 ## Development
 
-### Watch mode
-
-Two Vite processes run in parallel: one for the popup / sidepanel / background bundle, and one for the IIFE content script bundle. The `concurrently` package keeps both running with colour-coded output.
+### Available scripts (`package.json`)
 
 ```bash
-npm run dev
+npm run dev            # Vite watch build for main bundle (vite build --watch)
+npm run build          # Alias for npm run build:chrome
+npm run build:chrome   # Build Chrome extension into dist-chrome/ and zip
+npm run build:firefox  # Build Firefox extension into dist-firefox/ and zip
+npm run build:all      # Build both Chrome and Firefox packages
+npm run test           # Run Vitest unit and component tests
+npm run e2e            # Run Playwright E2E suite against dist-chrome/
+npm run e2e:smoke      # Run @smoke Playwright E2E tests
+npm run e2e:ui         # Open Playwright interactive UI mode
+npm run e2e:headed     # Run Playwright tests in headed mode
+npm run lint           # Run ESLint on src and e2e
+npm run type-check     # Run TypeScript strict checks on src, tests, and e2e
+npm run format:check   # Check Prettier formatting
+npm run format         # Format files with Prettier
 ```
 
-Reload the extension in `chrome://extensions` after each build cycle (Chrome does not hot-reload MV3 service workers automatically).
+Reload the extension in `chrome://extensions` (or `about:debugging`) after rebuilding.
 
-### Recommended test page
+---
 
-[`dequeuniversity.com/demo/mars/`](https://dequeuniversity.com/demo/mars/) is the most representative test page for manual validation. It contains known WCAG violations across multiple rule categories, a complex tab order, meaningful ARIA roles, and sufficient colour contrast failures to exercise all five features simultaneously.
+## Privacy
 
-### Running tests
+- All accessibility scans, overlays, and report exports run locally inside the browser.
+- User settings and feature toggles are stored in `chrome.storage.sync`; scan results, scan history, ignored violations, manual checklist progress, contrast checker colours, and the latest crawl result are stored in `chrome.storage.local`.
+- The only network request performed by extension code is `fetch("${origin}/robots.txt")` in `src/background/crawler.ts` when crawling a site with **Respect robots.txt** enabled.
 
-```bash
-# All tests, single run
-npm run test
+---
 
-# Watch mode
-npm run test:watch
+## Permissions
 
-# Coverage report
-npm run test:coverage
-```
+Permissions declared in `public/manifest.json` (Chrome):
+
+| Permission                                                     | Used for                                                                                                                                          |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `activeTab`                                                    | Temporary access to the active tab when triggered from the popup or side panel.                                                                   |
+| `storage`                                                      | Persisting settings (`chrome.storage.sync`) and scan/crawl/checklist/history state (`chrome.storage.local`).                                      |
+| `sidePanel`                                                    | Opening the Chrome Side Panel (`chrome.sidePanel.open` in `src/shared/platform.ts`). Not requested in Firefox.                                    |
+| `scripting`                                                    | Injecting `assets/axe.min.js` and running scan, link-extraction, and title scripts (`src/background/axe-runner.ts`, `src/background/crawler.ts`). |
+| `tabs`                                                         | Querying active tabs, messaging content scripts, managing the crawler background tab, and cleaning up per-tab storage on navigation/close.        |
+| `alarms`                                                       | Scheduling `intervalScan` periodic rescans and clearing legacy `sw-keepalive` (`src/background/service-worker.ts`).                               |
+| `host_permissions` (`http://*/*`, `https://*/*`, `file://*/*`) | Allowing `chrome.scripting.executeScript` and crawler `/robots.txt` fetches on user-visited sites.                                                |
+
+| Permission                                                     | Used for                                                                                                                                          |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `activeTab`                                                    | Temporary access to the active tab when triggered from the popup or side panel.                                                                   |
+| `storage`                                                      | Persisting settings (`chrome.storage.sync`) and scan/crawl/checklist/history state (`chrome.storage.local`).                                      |
+| `sidePanel`                                                    | Opening the Chrome Side Panel (`chrome.sidePanel.open` in `src/shared/platform.ts`). Not requested in Firefox.                                    |
+| `scripting`                                                    | Injecting `assets/axe.min.js` and running scan, link-extraction, and title scripts (`src/background/axe-runner.ts`, `src/background/crawler.ts`). |
+| `tabs`                                                         | Querying active tabs, messaging content scripts, managing the crawler background tab, and cleaning up per-tab storage on navigation/close.        |
+| `alarms`                                                       | Scheduling `intervalScan` periodic rescans and clearing legacy `sw-keepalive` (`src/background/service-worker.ts`).                               |
+| `host_permissions` (`http://*/*`, `https://*/*`, `file://*/*`) | Allowing `chrome.scripting.executeScript` and crawler `/robots.txt` fetches on user-visited sites.                                                |
 
 ---
 
 ## Known limitations
 
-- Automated scanning catches ~30% of WCAG issues; manual evaluation is still required.
-- Screen reader simulator does not replace NVDA or VoiceOver — no virtual cursor or full ARIA spec support.
-- ARIA Tree is capped at 300 nodes / 6 levels deep; large DOMs show a partial view.
-- Colour blindness emulation is a visual approximation, not a precise perceptual model.
+- Automated checks detect ~30% of WCAG issues; manual evaluation is still required.
+- **Reading Order** is currently disabled in the popup (**Coming soon**).
+- Screen Reader Simulator listens only to DOM `focusin` events and does not replace NVDA or VoiceOver (no virtual cursor or full ARIA spec support).
+- ARIA Tree is capped at 300 nodes and depth 6; larger DOMs display a truncated view.
+- Colour blindness emulation is a visual approximation, and Firefox uses CSS filter approximations instead of SVG `feColorMatrix`.
+- Browser internal pages (`chrome://`, `chrome-extension://`, `edge://`, `about:`, `brave://`, `opera://`, `moz-extension://`) cannot be scanned.
 
 ---
 
 ## Contributing
 
 ```bash
-# Fork the repo, then:
 git checkout -b feat/your-feature-name
 npm install
-npm run dev
-# Make changes, then:
 npm run test
 npm run type-check
 npm run lint
-git push origin feat/your-feature-name
-# Open a pull request against main
 ```
 
 ---
