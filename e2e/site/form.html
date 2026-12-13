@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Interactive Form Fixture</title>
+    <style>
+      body {
+        background: #ffffff;
+        color: #111827;
+        font-family: system-ui, sans-serif;
+        margin: 24px;
+      }
+      .field {
+        margin-bottom: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Interactive Form Fixture</h1>
+      <form id="demo-form">
+        <div class="field">
+          <label for="name-input">Full name</label>
+          <input id="name-input" name="fullName" type="text" autocomplete="name" />
+        </div>
+        <div class="field">
+          <label for="bio-textarea">Short bio</label>
+          <textarea id="bio-textarea" name="bio" rows="3"></textarea>
+        </div>
+        <div class="field">
+          <label for="role-select">Role</label>
+          <select id="role-select" name="role">
+            <option value="dev">Developer</option>
+            <option value="qa">QA Engineer</option>
+            <option value="design">Designer</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="agree-checkbox">
+            <input id="agree-checkbox" name="agree" type="checkbox" />
+            I agree to the terms
+          </label>
+        </div>
+        <button id="submit-btn" type="submit">Submit form</button>
+      </form>
+      <p id="form-status" role="status"></p>
+    </main>
+    <script>
+      document.getElementById('demo-form').addEventListener('submit', function (e) {
+        e.preventDefault();
+        window.__formSubmitCount = (window.__formSubmitCount || 0) + 1;
+        document.getElementById('form-status').textContent =
+          'Submitted ' + window.__formSubmitCount + ' time(s)';
+      });
+    </script>
+  </body>
+</html>

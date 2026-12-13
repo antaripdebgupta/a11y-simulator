@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Clean Accessible Fixture</title>
+    <style>
+      body {
+        background: #ffffff;
+        color: #111827;
+        font-family: system-ui, sans-serif;
+        margin: 24px;
+      }
+      a {
+        color: #1e3a8a;
+        text-decoration: underline;
+      }
+      button {
+        background: #1e3a8a;
+        color: #ffffff;
+        border: none;
+        padding: 8px 16px;
+        min-width: 44px;
+        min-height: 44px;
+      }
+      input {
+        border: 1px solid #374151;
+        padding: 6px 10px;
+        color: #111827;
+        background: #ffffff;
+      }
+    </style>
+  </head>
+  <body>
+    <a href="#main-content">Skip to main content</a>
+    <main id="main-content" tabindex="-1">
+      <h1>Accessible Fixture Page</h1>
+      <p>This page meets automated WCAG 2.2 AA rules.</p>
+      <img
+        src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='40' height='40' fill='%231d4ed8'/%3E%3C/svg%3E"
+        alt="Blue square sample illustration"
+        width="40"
+        height="40"
+      />
+      <form aria-label="Newsletter subscription">
+        <div>
+          <label for="email-input">Email address</label>
+          <input id="email-input" name="email" type="email" autocomplete="email" />
+        </div>
+        <button type="submit">Subscribe to updates</button>
+      </form>
+      <p><a href="/form.html">Open interactive form fixture</a></p>
+    </main>
+  </body>
+</html>

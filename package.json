@@ -12,8 +12,12 @@
     "build:firefox": "BUILD_TARGET=firefox vite build && BUILD_TARGET=firefox vite build --config vite.content.config.ts && node scripts/finalize-build.js firefox",
     "build:all": "npm run build:chrome && npm run build:firefox",
     "test": "vitest run",
-    "lint": "eslint src",
-    "type-check": "tsc --noEmit",
+    "e2e": "playwright test -c e2e/playwright.config.ts",
+    "e2e:smoke": "playwright test -c e2e/playwright.config.ts --grep @smoke",
+    "e2e:ui": "playwright test -c e2e/playwright.config.ts --ui",
+    "e2e:headed": "playwright test -c e2e/playwright.config.ts --headed",
+    "lint": "eslint src e2e",
+    "type-check": "tsc --noEmit && tsc -p e2e/tsconfig.json --noEmit",
     "format:check": "prettier --check .",
     "format": "prettier --write ."
   },
@@ -36,6 +40,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",
+    "@playwright/test": "^1.66.0",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@types/chrome": "^0.2.8",

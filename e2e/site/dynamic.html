@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Dynamic DOM Fixture</title>
+  </head>
+  <body>
+    <main>
+      <h1>Dynamic Mutation Fixture</h1>
+      <div id="ticker">0</div>
+    </main>
+    <script>
+      let ticks = 0;
+      const ticker = document.getElementById('ticker');
+      setInterval(() => {
+        ticks += 1;
+        const item = document.createElement('span');
+        item.textContent = ' tick-' + ticks;
+        ticker.appendChild(item);
+        if (ticker.childNodes.length > 20) {
+          ticker.removeChild(ticker.firstChild);
+        }
+      }, 100);
+    </script>
+  </body>
+</html>

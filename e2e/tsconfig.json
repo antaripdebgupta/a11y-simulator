@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["chrome", "node"],
+    "noEmit": true
+  },
+  "include": ["./**/*.ts", "../src/shared/**/*.ts", "../src/vite-env.d.ts"]
+}

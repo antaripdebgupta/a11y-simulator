@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Broken Accessibility Fixture</title>
+    <style>
+      body {
+        background: #ffffff;
+        color: #111827;
+        font-family: system-ui, sans-serif;
+        margin: 24px;
+      }
+      .low-contrast {
+        color: #aaaaaa;
+        background: #ffffff;
+        font-size: 16px;
+      }
+      .low-contrast-link {
+        color: #aaaaaa;
+        background: #ffffff;
+        display: inline-block;
+        padding: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Broken Fixture Page</h1>
+
+      <!-- 1. img without alt (image-alt) -->
+      <img
+        id="missing-alt-img"
+        src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='40' height='40' fill='%23dc2626'/%3E%3C/svg%3E"
+        width="40"
+        height="40"
+      />
+
+      <!-- 2. button without accessible name (button-name) -->
+      <button id="nameless-btn" type="button" style="width: 44px; height: 44px"></button>
+
+      <!-- 3. input without label (label) -->
+      <input id="unlabelled-input" type="text" />
+
+      <!-- 4. low-contrast text #aaa on #fff (color-contrast) -->
+      <p id="low-contrast-text" class="low-contrast">Low contrast paragraph text</p>
+      <p>
+        <a id="low-contrast-link" class="low-contrast-link" href="/clean.html">Low contrast link</a>
+      </p>
+
+      <!-- 5. duplicate id (duplicate-id / duplicate-id-active) -->
+      <button id="dup-id" type="button" style="min-height: 44px">First duplicate button</button>
+      <button id="dup-id" type="button" style="min-height: 44px">Second duplicate button</button>
+
+      <!-- 6. div role=button without tabindex (role-button-keyboard) -->
+      <div id="fake-button" role="button">Non-tabbable fake button</div>
+
+      <!-- 7. generic link text (link-text-generic) -->
+      <p><a id="generic-link" href="/clean.html">click here</a></p>
+    </main>
+  </body>
+</html>

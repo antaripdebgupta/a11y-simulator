@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Many Nodes Fixture</title>
+  </head>
+  <body>
+    <main>
+      <h1>Many Nodes Violation Fixture</h1>
+      <div id="grid"></div>
+    </main>
+    <script>
+      const grid = document.getElementById('grid');
+      const frag = document.createDocumentFragment();
+      const src =
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10' fill='%232563eb'/%3E%3C/svg%3E";
+      for (let i = 0; i < 310; i++) {
+        const img = document.createElement('img');
+        img.id = 'img-' + i;
+        img.src = src;
+        img.width = 10;
+        img.height = 10;
+        frag.appendChild(img);
+      }
+      grid.appendChild(frag);
+    </script>
+  </body>
+</html>
