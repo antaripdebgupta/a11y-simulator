@@ -5,7 +5,7 @@ import type {
   CrawlErrorPagePayload,
   StartCrawlPayload,
 } from '../../shared/messages';
-import type { CrawlPageResult, CrawlSummary } from '../../shared/crawl';
+import type { CrawlPageResult, CrawlSummary, CrawlState } from '../../shared/crawl';
 import { MessageType } from '../../shared/messages';
 import { exportVpat } from '../../popup/utils/exportVpat';
 
@@ -53,11 +53,54 @@ export const CrawlPanel: React.FC = () => {
     return () => clearInterval(id);
   }, [phase]);
 
-  // Load any existing crawl result on mount
+  // Keep MV3 service worker alive while CrawlPanel is actively watching a running crawl
+  useEffect(() => {
+    if (phase !== 'running') return;
+    let port: chrome.runtime.Port | null = null;
+    try {
+      port = chrome.runtime.connect({ name: 'a11y-crawl-keepalive' });
+    } catch {
+      // Port connection may fail in unit test mocks
+    }
+    return () => {
+      try {
+        port?.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+  }, [phase]);
+
+  // Rehydrate an active in-flight crawl (if SidePanel was closed & reopened) or last completed crawl
   useEffect(() => {
     chrome.storage.local
-      .get('lastCrawlResult')
+      .get(['activeCrawl', 'lastCrawlResult'])
       .then((stored) => {
+        const running = stored.activeCrawl as CrawlState | null | undefined;
+        if (running && running.status === 'running') {
+          setStartUrl(running.config?.startUrl ?? '');
+          setPages(Array.isArray(running.pages) ? running.pages : []);
+          setErrors(Array.isArray(running.errors) ? running.errors : []);
+          const parsedStart = Date.parse(running.startedAt);
+          startTimeRef.current = Number.isFinite(parsedStart) ? parsedStart : Date.now();
+          const lastPage = running.pages?.[running.pages.length - 1];
+          setProgress({
+            crawlId: running.crawlId,
+            pagesDone: running.pages?.length ?? 0,
+            pagesTotal: Math.min(
+              (running.visited?.length ?? 0) + (running.queue?.length ?? 0),
+              running.config?.maxPages ?? 10
+            ),
+            currentUrl: lastPage?.url ?? running.config?.startUrl ?? '',
+            currentScore: lastPage?.score ?? 100,
+            currentGrade: lastPage?.grade ?? 'A',
+            currentCount: lastPage?.violationCount ?? 0,
+            status: 'scanning',
+          });
+          setPhase('running');
+          return;
+        }
+
         if (stored.lastCrawlResult) {
           const { summary: s, pages: p } = stored.lastCrawlResult as {
             summary: CrawlSummary;

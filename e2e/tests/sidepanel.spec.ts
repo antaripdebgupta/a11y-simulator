@@ -212,4 +212,29 @@ test.describe('Side Panel', () => {
     await sidePanel.page.keyboard.press('ArrowLeft');
     await expect(sidePanel.getTab('Checklist')).toHaveAttribute('aria-selected', 'true');
   });
+
+  test('Needs Review filter functions correctly', async ({
+    extensionContext,
+    extensionId,
+    openFixturePage,
+    scanWaiter,
+    diagnostics,
+  }) => {
+    const { tabId, url } = await openFixturePage('/broken.html');
+    await scanWaiter.waitForTabScan(tabId, url);
+
+    const spPage = await extensionContext.newPage();
+    diagnostics.watchPage(spPage, 'sidepanel-needs-review');
+    await bindSidePanelToTab(spPage, tabId, url);
+
+    const { SidePanelPage } = await import('../pages/SidePanelPage');
+    const sidePanel = new SidePanelPage(spPage, extensionId);
+    await sidePanel.open();
+    await expect(sidePanel.getViolationCards().first()).toBeVisible();
+
+    // Needs Review filter
+    await sidePanel.filterByImpact('Needs Review');
+    await expect(spPage.locator('.filter-bar__count')).toContainText('Showing 0 of 0');
+    await sidePanel.filterByImpact('All');
+  });
 });

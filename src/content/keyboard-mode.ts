@@ -1,4 +1,5 @@
 import { getRole, getAccessibleName, NO_NAME } from './aria-utils';
+import { MessageType } from '../shared/messages';
 
 const KEYBOARD_STYLE_ID = 'a11y-inspector-keyboard-style';
 const SKIP_LINK_ID = 'a11y-inspector-skip-link';
@@ -612,15 +613,18 @@ const createMouseBlocker = (eventType: BlockedMouseEventType): EventListener => 
   return (event: Event): void => {
     if (eventType === 'click' && event instanceof MouseEvent && event.detail === 0) return;
     const target = event.target;
-    if (target instanceof Element) {
-      // Exempt the tab-order overlay and the keyboard guide panel
-      if (target.closest(`#${TAB_OVERLAY_ID}`) || target.closest(`#${GUIDE_PANEL_ID}`)) {
+    if (target instanceof Node) {
+      // Fast containment check against guidePanel ref and tab-order overlay ID without CSS selector parsing
+      if (guidePanel && guidePanel.contains(target)) {
+        return;
+      }
+      const tabOverlay = document.getElementById(TAB_OVERLAY_ID);
+      if (tabOverlay && tabOverlay.contains(target)) {
         return;
       }
     }
     event.preventDefault();
     event.stopPropagation();
-    console.debug(`[Keyboard Mode] Blocked ${eventType}`);
   };
 };
 
@@ -800,6 +804,7 @@ const injectSkipLink = (): void => {
   link.id = SKIP_LINK_ID;
   link.href = '#main';
   link.textContent = 'Skip to main content';
+  link.setAttribute('data-a11y-simulator', 'true');
 
   document.body.insertBefore(link, document.body.firstChild);
   console.debug('[Keyboard Mode] Skip link injected');
@@ -808,6 +813,31 @@ const injectSkipLink = (): void => {
 const onKeydown: EventListener = (event: Event): void => {
   const keyEvent = event as KeyboardEvent;
   const active = document.activeElement as HTMLElement | null;
+
+  // Keyboard shortcuts for operating the Keyboard Guide Panel without a mouse:
+  // Alt+G collapses/expands the guide panel; Alt+R resets the current role checklist.
+  if (keyEvent.altKey && !keyEvent.ctrlKey && !keyEvent.metaKey) {
+    const lower = keyEvent.key.toLowerCase();
+    if (lower === 'g' && guidePanel) {
+      keyEvent.preventDefault();
+      guideCollapsed = !guideCollapsed;
+      const toggleBtn = document.getElementById(GUIDE_TOGGLE_ID);
+      if (guideCollapsed) {
+        guidePanel.classList.add('a11y-guide-collapsed');
+        if (toggleBtn) toggleBtn.textContent = '+';
+      } else {
+        guidePanel.classList.remove('a11y-guide-collapsed');
+        if (toggleBtn) toggleBtn.textContent = '−';
+      }
+      return;
+    }
+    if (lower === 'r' && guidePanel) {
+      keyEvent.preventDefault();
+      const resetBtn = document.getElementById(GUIDE_RESET_ID);
+      resetBtn?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      return;
+    }
+  }
 
   switch (keyEvent.key) {
     case 'Tab': {
@@ -906,7 +936,7 @@ const onKeyup: EventListener = (event: Event): void => {
         try {
           chrome.runtime
             .sendMessage({
-              type: 'FOCUS_OBSCURED_STICKY_DETECTED',
+              type: MessageType.FOCUS_OBSCURED_STICKY_DETECTED,
               payload: {
                 selector: activeEl.id ? `#${activeEl.id}` : activeEl.tagName.toLowerCase(),
               },
@@ -997,6 +1027,8 @@ function createGuidePanel(): HTMLElement {
   panel.setAttribute('tabindex', '-1');
   panel.setAttribute('aria-hidden', 'true');
   panel.setAttribute('role', 'presentation');
+  panel.setAttribute('data-a11y-simulator', 'true');
+  panel.setAttribute('data-a11y-overlay', 'true');
 
   // Header
   const header = document.createElement('div');
@@ -1011,7 +1043,7 @@ function createGuidePanel(): HTMLElement {
   toggleBtn.setAttribute('tabindex', '-1');
   toggleBtn.setAttribute('aria-hidden', 'true');
   toggleBtn.textContent = '−';
-  toggleBtn.title = 'Collapse / expand guide';
+  toggleBtn.title = 'Collapse / expand guide (Alt+G)';
 
   const subtitle = document.createElement('span');
   subtitle.id = GUIDE_SUBTITLE_ID;
@@ -1273,6 +1305,7 @@ export const enableKeyboardOnly = (): void => {
 
   const style = document.createElement('style');
   style.id = KEYBOARD_STYLE_ID;
+  style.setAttribute('data-a11y-simulator', 'true');
   style.textContent = KEYBOARD_MODE_CSS;
   document.body.appendChild(style);
 

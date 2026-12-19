@@ -4,6 +4,7 @@ import { getCriterionForRule, getWcagVersion } from '../../shared/wcag-criteria'
 import { splitViolations, computeSeverityCounts } from '../../shared/violation-utils';
 import { computeScore, countsFromViolations } from '../../shared/score';
 import { IS_FIREFOX } from '../../shared/platform';
+import { sanitizeCsvCell } from '../../shared/utils';
 
 const getExportFilename = async (ext: string): Promise<string> => {
   let hostname = 'unknown';
@@ -413,7 +414,7 @@ export const exportAsCSV = async (
 
   const at = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
-  const q = (s: string) => `"${String(s).replace(/"/g, '""')}"`;
+  const q = (s: string) => sanitizeCsvCell(s);
 
   const summaryBlock = [
     [q('A11y Simulator Report'), q('')],
@@ -434,14 +435,7 @@ export const exportAsCSV = async (
 
   // violations table
   const violationsTable = rows
-    .map((row) =>
-      row
-        .map((cell) => {
-          const escaped = String(cell).replace(/"/g, '""');
-          return `"${escaped}"`;
-        })
-        .join(',')
-    )
+    .map((row) => row.map((cell) => sanitizeCsvCell(cell)).join(','))
     .join('\r\n');
 
   const csvContent = summaryBlock + '\r\n\r\n' + violationsTable;

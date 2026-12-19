@@ -16,12 +16,12 @@
   --color-border: #e5e7eb;
   --color-blue: #1d4ed8;
   --color-blue-hover: #1e40af;
-  --color-role-landmark: #4e8eff;
-  --color-role-interactive: #5abf7a;
-  --color-role-structural: #9b7fce;
-  --color-role-issue: #ff4f4f;
+  --color-role-landmark: #1d5fd6;
+  --color-role-interactive: #1e7e45;
+  --color-role-structural: #6d4ca8;
+  --color-role-issue: #c81e1e;
   --color-role-generic: var(--color-text-secondary);
-  --color-text-tertiary: #9ca3af;
+  --color-text-tertiary: #5f6673;
   --color-border-secondary: #d1d5db;
   --color-border-tertiary: #e5e7eb;
   --color-background-primary: #fff;
@@ -228,7 +228,7 @@ body {
 
 .empty-state__note {
   font-size: 11px;
-  color: #9ca3af;
+  color: #5f6673;
   font-style: italic;
   max-width: 240px;
 }
@@ -270,7 +270,7 @@ body {
 
 .tab-badge--blue {
   background: #eff6ff;
-  color: #1a73e8;
+  color: #1d4ed8;
 }
 
 /* ErrorBoundary Styles */
@@ -432,6 +432,17 @@ body {
 
 .copy-md-btn--copying .copy-md-btn__spinner {
   animation: spin 0.7s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Recovery Boundary UI is imported from ../shared/shared-ui.css */

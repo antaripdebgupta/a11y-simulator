@@ -251,7 +251,7 @@ export function calculateSuggestedFix(
     suggestedHex: finalHex,
     ratio: finalRatio,
     originalFg: fgColorStr,
-    text: `Suggested: ${chosenAction} foreground to ${finalHex}  (ratio would be ${finalRatio.toFixed(2)}:1)`,
+    text: `Suggested: ${chosenAction} foreground to ${finalHex} (ratio would be ${finalRatio.toFixed(2)}:1)`,
   };
 }
 
@@ -321,26 +321,6 @@ function getContrastData(node: any): any {
   return { ...data, message: contrastCheck.message || '' };
 }
 
-function isElementHiddenByAncestor(el: Element): boolean {
-  let current: Element | null = el;
-  while (current && current !== document.body) {
-    try {
-      const style = window.getComputedStyle(current);
-      if (
-        style.display === 'none' ||
-        style.visibility === 'hidden' ||
-        parseFloat(style.opacity) === 0
-      ) {
-        return true;
-      }
-    } catch {
-      return true;
-    }
-    current = current.parentElement;
-  }
-  return false;
-}
-
 export interface Rect {
   left: number;
   top: number;
@@ -399,7 +379,6 @@ export class ContrastOverlayInstance {
   private toolbar: HTMLElement | null = null;
   private mutationObserver: MutationObserver | null = null;
   private resizeObserver: any = null;
-  private syncLoopId: number | null = null;
   private lateTimeouts: ReturnType<typeof setTimeout>[] = [];
   private scrollableAncestors = new Map<Element, () => void>();
   private intersectionObserver: any = null;
@@ -410,7 +389,15 @@ export class ContrastOverlayInstance {
   private containerViolationIndices = new Map<Element, number[]>();
   private lastBoxState = new Map<
     HTMLElement,
-    { left: number; top: number; width: number; height: number; off: boolean; active: boolean }
+    {
+      left: number;
+      top: number;
+      width: number;
+      height: number;
+      off: boolean;
+      active: boolean;
+      clipped?: boolean;
+    }
   >();
 
   public state: OverlayState = {
@@ -434,7 +421,6 @@ export class ContrastOverlayInstance {
 
   public scheduleUpdate(): void {
     if (this.state.destroyed) return;
-    this.isDirty = true;
     if (this.state.raf !== null) return;
     this.state.raf = window.requestAnimationFrame(() => {
       this.state.raf = null;
@@ -442,34 +428,8 @@ export class ContrastOverlayInstance {
     });
   }
 
-  private lastCheckTime = 0;
-  private isDirty = true;
-
   public markDirty(): void {
-    this.isDirty = true;
-  }
-
-  private startSyncLoop(): void {
-    if (this.syncLoopId !== null) return;
-    const tick = () => {
-      if (this.state.destroyed) return;
-      const now = window.performance.now();
-      if (
-        this.state.enabled &&
-        typeof document !== 'undefined' &&
-        document.visibilityState === 'visible'
-      ) {
-        if (this.isDirty || now - this.lastCheckTime >= 250) {
-          this.lastCheckTime = now;
-          this.isDirty = false;
-          this.updateBoxes();
-        }
-      }
-      if (!this.state.destroyed) {
-        this.syncLoopId = window.requestAnimationFrame(tick);
-      }
-    };
-    this.syncLoopId = window.requestAnimationFrame(tick);
+    this.scheduleUpdate();
   }
 
   // Replace the attachMotionTracking method with this improved version:
@@ -682,7 +642,29 @@ export class ContrastOverlayInstance {
     });
   }
 
-  private updateContainerHighlights(): void {
+  private updateContainerHighlights(
+    clipsCache?: Map<Element, boolean>,
+    rectCache?: Map<Element, DOMRect>
+  ): void {
+    const getCachedRect = (el: Element): DOMRect => {
+      const hit = rectCache?.get(el);
+      if (hit) return hit;
+      const r = el.getBoundingClientRect();
+      rectCache?.set(el, r);
+      return r;
+    };
+    const isClippingEl = (el: Element): boolean => {
+      const hit = clipsCache?.get(el);
+      if (hit !== undefined) return hit;
+      const style = window.getComputedStyle(el);
+      const clips =
+        ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflow) ||
+        ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowX) ||
+        ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowY);
+      clipsCache?.set(el, clips);
+      return clips;
+    };
+
     const containersWithViolations = new Map<
       Element,
       {
@@ -709,28 +691,27 @@ export class ContrastOverlayInstance {
       }
     });
 
+    const viewportW = window.innerWidth;
+    const viewportH = window.innerHeight;
+
+    // Phase 1: Read all container & clipping ancestor rects before any DOM writes
+    const containerPlans: Array<{
+      container: Element;
+      label: string;
+      visible: boolean;
+      left: number;
+      top: number;
+      width: number;
+      height: number;
+    }> = [];
+
     containersWithViolations.forEach((counts, container) => {
-      let highlight = this.containerHighlights.get(container);
-
-      if (!highlight) {
-        highlight = document.createElement('div');
-        highlight.className = 'a11y-container-highlight';
-
-        const badge = document.createElement('div');
-        badge.className = 'a11y-container-badge';
-        highlight.appendChild(badge);
-
-        this.root?.appendChild(highlight);
-        this.containerHighlights.set(container, highlight);
-      }
-
-      const badge = highlight.querySelector('.a11y-container-badge')!;
       const parts = [];
       if (counts.aa > 0) parts.push(`AA: ${counts.aa}`);
       if (counts.aaa > 0) parts.push(`AAA: ${counts.aaa}`);
-      badge.textContent = `⚡ ${parts.join(' · ')} inside`;
+      const label = `⚡ ${parts.join(' · ')} inside`;
 
-      const rawRect = container.getBoundingClientRect();
+      const rawRect = getCachedRect(container);
       let rectToUse = {
         left: rawRect.left,
         top: rawRect.top,
@@ -740,24 +721,19 @@ export class ContrastOverlayInstance {
         height: rawRect.height,
       };
 
+      let clippedOut = false;
       let current = container.parentElement;
       while (current && current !== document.body) {
-        const style = window.getComputedStyle(current);
-        const clips =
-          ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflow) ||
-          ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowX) ||
-          ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowY);
-
-        if (clips) {
-          const cr = current.getBoundingClientRect();
+        if (isClippingEl(current)) {
+          const cr = getCachedRect(current);
           const left = Math.max(rectToUse.left, cr.left);
           const top = Math.max(rectToUse.top, cr.top);
           const right = Math.min(rectToUse.right, cr.right);
           const bottom = Math.min(rectToUse.bottom, cr.bottom);
 
           if (right <= left || bottom <= top) {
-            highlight.classList.add('a11y-off');
-            return;
+            clippedOut = true;
+            break;
           }
 
           rectToUse = { left, top, right, bottom, width: right - left, height: bottom - top };
@@ -766,24 +742,57 @@ export class ContrastOverlayInstance {
       }
 
       const visible =
+        !clippedOut &&
+        this.state.enabled &&
         rectToUse.width > 0 &&
         rectToUse.height > 0 &&
         rectToUse.bottom >= 0 &&
-        rectToUse.top <= window.innerHeight &&
+        rectToUse.top <= viewportH &&
         rectToUse.right >= 0 &&
-        rectToUse.left <= window.innerWidth;
+        rectToUse.left <= viewportW;
 
-      if (!visible || !this.state.enabled) {
+      containerPlans.push({
+        container,
+        label,
+        visible,
+        left: Math.round(rectToUse.left),
+        top: Math.round(rectToUse.top),
+        width: Math.round(rectToUse.width),
+        height: Math.round(rectToUse.height),
+      });
+    });
+
+    // Phase 2: Apply all DOM mutations without reading layout
+    for (const plan of containerPlans) {
+      let highlight = this.containerHighlights.get(plan.container);
+      if (!highlight) {
+        highlight = document.createElement('div');
+        highlight.className = 'a11y-container-highlight';
+
+        const badge = document.createElement('div');
+        badge.className = 'a11y-container-badge';
+        highlight.appendChild(badge);
+
+        this.root?.appendChild(highlight);
+        this.containerHighlights.set(plan.container, highlight);
+      }
+
+      const badge = highlight.querySelector('.a11y-container-badge');
+      if (badge && badge.textContent !== plan.label) {
+        badge.textContent = plan.label;
+      }
+
+      if (!plan.visible) {
         highlight.classList.add('a11y-off');
-        return;
+        continue;
       }
 
       highlight.classList.remove('a11y-off');
-      highlight.style.left = `${Math.round(rectToUse.left)}px`;
-      highlight.style.top = `${Math.round(rectToUse.top)}px`;
-      highlight.style.width = `${Math.round(rectToUse.width)}px`;
-      highlight.style.height = `${Math.round(rectToUse.height)}px`;
-    });
+      highlight.style.left = `${plan.left}px`;
+      highlight.style.top = `${plan.top}px`;
+      highlight.style.width = `${plan.width}px`;
+      highlight.style.height = `${plan.height}px`;
+    }
 
     this.containerHighlights.forEach((highlight, container) => {
       if (!containersWithViolations.has(container)) {
@@ -1051,9 +1060,6 @@ export class ContrastOverlayInstance {
         }
       });
     });
-
-    // 8. Start persistent rAF sync loop for frame-by-frame alignment
-    this.startSyncLoop();
   }
 
   private async loadViolations(): Promise<ContrastViolationItem[]> {
@@ -1233,6 +1239,8 @@ export class ContrastOverlayInstance {
 
     this.root = document.createElement('div');
     this.root.id = ROOT_ID;
+    this.root.setAttribute('data-a11y-simulator', 'true');
+    this.root.setAttribute('data-a11y-overlay', 'true');
     document.documentElement.appendChild(this.root);
   }
 
@@ -1597,12 +1605,163 @@ export class ContrastOverlayInstance {
     if (this.state.destroyed) return;
 
     const visibleIndices = this.getVisibleIndices();
+    const viewportW = window.innerWidth;
+    const viewportH = window.innerHeight;
+
+    // Per-frame memoization caches avoid redundant getComputedStyle / getBoundingClientRect
+    // across violations sharing ancestor containers, and strict Read -> Write separation
+    // prevents O(N) forced synchronous reflows during scrolling.
+    const selfHiddenCache = new Map<Element, boolean>();
+    const subtreeHiddenCache = new Map<Element, boolean>();
+    const clipsCache = new Map<Element, boolean>();
+    const rectCache = new Map<Element, DOMRect>();
+
+    const getCachedRect = (el: Element): DOMRect => {
+      const hit = rectCache.get(el);
+      if (hit) return hit;
+      const r = el.getBoundingClientRect();
+      rectCache.set(el, r);
+      return r;
+    };
+
+    const isSelfHidden = (el: Element): boolean => {
+      const hit = selfHiddenCache.get(el);
+      if (hit !== undefined) return hit;
+      let hidden = false;
+      try {
+        const style = window.getComputedStyle(el);
+        hidden =
+          style.display === 'none' ||
+          style.visibility === 'hidden' ||
+          parseFloat(style.opacity) === 0;
+        // Also populate clipping cache from the same CSSStyleDeclaration
+        if (!clipsCache.has(el)) {
+          const clips =
+            ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflow) ||
+            ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowX) ||
+            ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowY);
+          clipsCache.set(el, clips);
+        }
+      } catch {
+        hidden = true;
+      }
+      selfHiddenCache.set(el, hidden);
+      return hidden;
+    };
+
+    const isHiddenWithAncestors = (el: Element): boolean => {
+      const hit = subtreeHiddenCache.get(el);
+      if (hit !== undefined) return hit;
+      if (!el || el === document.body) return false;
+      const hidden =
+        isSelfHidden(el) || (el.parentElement ? isHiddenWithAncestors(el.parentElement) : false);
+      subtreeHiddenCache.set(el, hidden);
+      return hidden;
+    };
+
+    const isClippingEl = (el: Element): boolean => {
+      const hit = clipsCache.get(el);
+      if (hit !== undefined) return hit;
+      const style = window.getComputedStyle(el);
+      const clips =
+        ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflow) ||
+        ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowX) ||
+        ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowY);
+      clipsCache.set(el, clips);
+      return clips;
+    };
+
+    type BoxWritePlan =
+      | { box: HTMLElement; off: true }
+      | {
+          box: HTMLElement;
+          off: false;
+          left: number;
+          top: number;
+          width: number;
+          height: number;
+          active: boolean;
+          clippedFromTop: number;
+        };
+
+    // ── PHASE 1: READ ALL LAYOUT / COMPUTED STYLES (ZERO DOM WRITES) ──
+    const plans: BoxWritePlan[] = [];
 
     this.state.violations.forEach((item, index) => {
       const box = this.state.boxes[index];
       if (!box) return;
 
-      const markOff = () => {
+      if (
+        !item.element ||
+        !item.element.isConnected ||
+        !this.isVisibleViolation(index) ||
+        !this.state.enabled ||
+        isHiddenWithAncestors(item.element)
+      ) {
+        plans.push({ box, off: true });
+        return;
+      }
+
+      const rawRect = getCachedRect(item.element);
+      let rectToUse = {
+        left: rawRect.left,
+        top: rawRect.top,
+        right: rawRect.right,
+        bottom: rawRect.bottom,
+        width: rawRect.width,
+        height: rawRect.height,
+      };
+
+      let current = item.element.parentElement;
+      while (current && current !== document.body) {
+        if (isClippingEl(current)) {
+          const cr = getCachedRect(current);
+          const left = Math.max(rectToUse.left, cr.left);
+          const top = Math.max(rectToUse.top, cr.top);
+          const right = Math.min(rectToUse.right, cr.right);
+          const bottom = Math.min(rectToUse.bottom, cr.bottom);
+
+          if (right <= left || bottom <= top) {
+            plans.push({ box, off: true });
+            return;
+          }
+
+          rectToUse = { left, top, right, bottom, width: right - left, height: bottom - top };
+        }
+        current = current.parentElement;
+      }
+
+      if (rectToUse.width < 4 || rectToUse.height < 4) {
+        plans.push({ box, off: true });
+        return;
+      }
+
+      const inViewport =
+        rectToUse.bottom >= -50 &&
+        rectToUse.top <= viewportH + 50 &&
+        rectToUse.right >= -50 &&
+        rectToUse.left <= viewportW + 50;
+
+      if (!inViewport) {
+        plans.push({ box, off: true });
+        return;
+      }
+
+      const left = Math.round(rectToUse.left);
+      const top = Math.round(rectToUse.top);
+      const width = Math.round(rectToUse.width);
+      const height = Math.round(rectToUse.height);
+      const active = index === this.state.activeIndex;
+      const rawTop = Math.round(rawRect.top);
+      const clippedFromTop = Math.max(0, top - rawTop);
+
+      plans.push({ box, off: false, left, top, width, height, active, clippedFromTop });
+    });
+
+    // ── PHASE 2: APPLY ALL DOM WRITES (ZERO LAYOUT READS) ──
+    for (const plan of plans) {
+      const { box } = plan;
+      if (plan.off) {
         const last = this.lastBoxState.get(box);
         if (!last || !last.off) {
           box.classList.add('a11y-contrast-off');
@@ -1614,130 +1773,69 @@ export class ContrastOverlayInstance {
             height: 0,
             off: true,
             active: false,
+            clipped: false,
           });
         }
-      };
-
-      if (!item.element || !item.element.isConnected) {
-        markOff();
-        return;
-      }
-      if (!this.isVisibleViolation(index) || !this.state.enabled) {
-        markOff();
-        return;
-      }
-      if (isElementHiddenByAncestor(item.element)) {
-        markOff();
-        return;
+        continue;
       }
 
-      // Get the element's actual position (getBoundingClientRect accounts for all CSS transforms)
-      const rawRect = item.element.getBoundingClientRect();
-
-      let rectToUse = {
-        left: rawRect.left,
-        top: rawRect.top,
-        right: rawRect.right,
-        bottom: rawRect.bottom,
-        width: rawRect.width,
-        height: rawRect.height,
-      };
-
-      // Clip rect against overflow containers
-      let current = item.element.parentElement;
-      while (current && current !== document.body) {
-        const style = window.getComputedStyle(current);
-        const clips =
-          ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflow) ||
-          ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowX) ||
-          ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowY);
-
-        if (clips) {
-          const cr = current.getBoundingClientRect();
-
-          // Intersect
-          const left = Math.max(rectToUse.left, cr.left);
-          const top = Math.max(rectToUse.top, cr.top);
-          const right = Math.min(rectToUse.right, cr.right);
-          const bottom = Math.min(rectToUse.bottom, cr.bottom);
-
-          if (right <= left || bottom <= top) {
-            markOff();
-            return;
-          }
-
-          rectToUse = { left, top, right, bottom, width: right - left, height: bottom - top };
-        }
-        current = current.parentElement;
-      }
-
-      if (rectToUse.width < 4 || rectToUse.height < 4) {
-        markOff();
-        return;
-      }
-
-      const inViewport =
-        rectToUse.bottom >= -50 &&
-        rectToUse.top <= window.innerHeight + 50 &&
-        rectToUse.right >= -50 &&
-        rectToUse.left <= window.innerWidth + 50;
-
-      if (!inViewport) {
-        markOff();
-        return;
-      }
-
-      const left = Math.round(rectToUse.left);
-      const top = Math.round(rectToUse.top);
-      const width = Math.round(rectToUse.width);
-      const height = Math.round(rectToUse.height);
-      const active = index === this.state.activeIndex;
-
-      const badge = box.querySelector('.a11y-contrast-badge') as HTMLElement | null;
-      if (badge) {
-        const rawTop = Math.round(rawRect.top);
-        const clippedFromTop = Math.max(0, top - rawTop);
-        if (clippedFromTop > 0) {
-          badge.style.top = `${Math.min(clippedFromTop, height - 28)}px`;
-          badge.style.left = '0px';
-          badge.style.borderRadius = '0 4px 4px 4px';
-        } else {
-          badge.style.top = '-28px';
-          badge.style.left = '-3px';
-          badge.style.borderRadius = '4px 4px 4px 0';
-        }
-      }
-
+      const isClipped = plan.clippedFromTop > 0;
       const last = this.lastBoxState.get(box);
+      if (isClipped || !last || last.clipped !== isClipped) {
+        const badge = box.querySelector('.a11y-contrast-badge') as HTMLElement | null;
+        if (badge) {
+          if (isClipped) {
+            badge.style.top = `${Math.min(plan.clippedFromTop, plan.height - 28)}px`;
+            badge.style.left = '0px';
+            badge.style.borderRadius = '0 4px 4px 4px';
+          } else {
+            badge.style.top = '-28px';
+            badge.style.left = '-3px';
+            badge.style.borderRadius = '4px 4px 4px 0';
+          }
+        }
+      }
+
       if (
         last &&
         !last.off &&
-        last.left === left &&
-        last.top === top &&
-        last.width === width &&
-        last.height === height &&
-        last.active === active
+        last.left === plan.left &&
+        last.top === plan.top &&
+        last.width === plan.width &&
+        last.height === plan.height &&
+        last.active === plan.active &&
+        last.clipped === isClipped
       ) {
-        return;
+        continue;
       }
 
       box.classList.remove('a11y-contrast-off');
-      box.style.left = `${left}px`;
-      box.style.top = `${top}px`;
-      box.style.width = `${width}px`;
-      box.style.height = `${height}px`;
-      box.classList.toggle('active', active);
-      box.style.willChange = 'left, top, width, height';
+      box.style.left = `${plan.left}px`;
+      box.style.top = `${plan.top}px`;
+      box.style.width = `${plan.width}px`;
+      box.style.height = `${plan.height}px`;
+      box.classList.toggle('active', plan.active);
 
-      this.lastBoxState.set(box, { left, top, width, height, off: false, active });
-    });
+      this.lastBoxState.set(box, {
+        left: plan.left,
+        top: plan.top,
+        width: plan.width,
+        height: plan.height,
+        off: false,
+        active: plan.active,
+        clipped: isClipped,
+      });
+    }
 
     if (this.toolbar) {
       const counterEl = this.toolbar.querySelector('[data-role="counter"]');
       if (counterEl) {
         const currentPos =
           this.state.activeIndex >= 0 ? visibleIndices.indexOf(this.state.activeIndex) + 1 : 0;
-        counterEl.textContent = `${currentPos} / ${visibleIndices.length}`;
+        const nextCounter = `${currentPos} / ${visibleIndices.length}`;
+        if (counterEl.textContent !== nextCounter) {
+          counterEl.textContent = nextCounter;
+        }
       }
     }
 
@@ -1749,7 +1847,7 @@ export class ContrastOverlayInstance {
       this.positionCard(this.state.activeIndex);
     }
 
-    this.updateContainerHighlights();
+    this.updateContainerHighlights(clipsCache, rectCache);
   }
 
   public toggleAA(): void {
@@ -1813,8 +1911,11 @@ export class ContrastOverlayInstance {
 
     const item = this.state.violations[index];
     if (scroll && item?.element) {
+      const reduceMotion =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       item.element.scrollIntoView({
-        behavior: 'smooth',
+        behavior: reduceMotion ? 'auto' : 'smooth',
         block: 'center',
         inline: 'center',
       });
@@ -1827,9 +1928,31 @@ export class ContrastOverlayInstance {
   private findViolationFromPoint(x: number, y: number): number {
     let bestIndex = -1;
     let smallestArea = Infinity;
+    const hasCachedState = this.lastBoxState.size > 0;
 
     this.state.violations.forEach((item, index) => {
       if (!this.isVisibleViolation(index) || !item.element || !item.element.isConnected) return;
+
+      if (hasCachedState) {
+        const box = this.state.boxes[index];
+        const cached = box ? this.lastBoxState.get(box) : undefined;
+        if (cached) {
+          if (cached.off) return;
+          const inside =
+            x >= cached.left &&
+            x <= cached.left + cached.width &&
+            y >= cached.top &&
+            y <= cached.top + cached.height;
+          if (!inside) return;
+          const area = Math.max(1, cached.width) * Math.max(1, cached.height);
+          if (area < smallestArea) {
+            smallestArea = area;
+            bestIndex = index;
+          }
+          return;
+        }
+      }
+
       const rect = item.element.getBoundingClientRect();
       const inside = x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
       if (!inside) return;
@@ -1851,6 +1974,10 @@ export class ContrastOverlayInstance {
     const index = this.findViolationFromPoint(event.clientX, event.clientY);
     if (index !== -1) {
       event.stopPropagation();
+    }
+
+    if (index === this.state.hoverIndex) {
+      return;
     }
 
     if (index === -1) {
@@ -1939,9 +2066,12 @@ export class ContrastOverlayInstance {
   }
 
   private setupListeners(): void {
-    window.addEventListener('scroll', this.boundScheduleUpdate, true);
-    window.addEventListener('resize', this.boundScheduleUpdate, true);
-    document.addEventListener('pointermove', this.boundOnPointerMove, true);
+    window.addEventListener('scroll', this.boundScheduleUpdate, { capture: true, passive: true });
+    window.addEventListener('resize', this.boundScheduleUpdate, { capture: true, passive: true });
+    document.addEventListener('pointermove', this.boundOnPointerMove, {
+      capture: true,
+      passive: true,
+    });
     document.addEventListener('click', this.boundOnClick, true);
     document.addEventListener('keydown', this.boundOnKeyDown, true);
 
@@ -1969,15 +2099,22 @@ export class ContrastOverlayInstance {
     // Fix 2: Extended MutationObserver to detect newly added or shown elements
     this.mutationObserver = new MutationObserver((mutations) => {
       let needsRescan = false;
+      let hasHostMutation = false;
 
       for (const mutation of mutations) {
-        if (mutation.type === 'childList' && mutation.addedNodes.length > 0) {
+        // Ignore self-mutations inside #a11y-contrast-overlay (prevents 60fps feedback loop)
+        if (this.root && (mutation.target === this.root || this.root.contains(mutation.target))) {
+          continue;
+        }
+
+        if (mutation.type === 'childList') {
+          let hasNonSelfNode = false;
           mutation.addedNodes.forEach((node) => {
+            if (this.root && (node === this.root || this.root.contains(node))) return;
+            hasNonSelfNode = true;
             if (node.nodeType === Node.ELEMENT_NODE) {
               needsRescan = true;
 
-              // Immediately observe the new container for intersection
-              // so its children get scanned when they scroll into view
               const el = node as Element;
               const style = window.getComputedStyle(el);
               const isScrollable =
@@ -1996,9 +2133,17 @@ export class ContrastOverlayInstance {
               }
             }
           });
+          mutation.removedNodes.forEach((node) => {
+            if (this.root && (node === this.root || this.root.contains(node))) return;
+            hasNonSelfNode = true;
+          });
+          if (hasNonSelfNode) {
+            hasHostMutation = true;
+          }
         }
 
         if (mutation.type === 'attributes') {
+          hasHostMutation = true;
           const target = mutation.target as Element;
           const style = window.getComputedStyle(target);
           if (
@@ -2011,6 +2156,8 @@ export class ContrastOverlayInstance {
           }
         }
       }
+
+      if (!hasHostMutation) return;
 
       this.scheduleUpdate();
 
@@ -2066,10 +2213,6 @@ export class ContrastOverlayInstance {
     if (this.state.destroyed) return;
     this.state.destroyed = true;
 
-    if (this.syncLoopId !== null) {
-      window.cancelAnimationFrame(this.syncLoopId);
-      this.syncLoopId = null;
-    }
     this.lastBoxState.clear();
 
     if (this.state.raf !== null) {

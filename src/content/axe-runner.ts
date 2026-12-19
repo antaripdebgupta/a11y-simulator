@@ -1,5 +1,12 @@
 import type { Result } from 'axe-core';
-import { MessageType, type Message, type RequestAxeScanPayload } from '../shared/messages';
+import {
+  MessageType,
+  type Message,
+  type RequestAxeScanPayload,
+  type ComponentFramework,
+} from '../shared/messages';
+import { EXTENSION_ROOT_SELECTOR, meetsThreshold, type MinSeverity } from '../shared/constants';
+import { getFromStorage } from '../shared/storage';
 import { detectComponent, type ComponentInfo } from './component-detector';
 import { getCssPath as generateSelector } from './aria-tree';
 import { buildSyntheticViolation } from '../shared/violation-utils';
@@ -34,21 +41,53 @@ interface AxeScanResponse {
 const toResultArray = (value: unknown): Result[] =>
   Array.isArray(value) ? (value as Result[]) : [];
 
-const enrichViolationsWithComponents = (violations: Result[]): Result[] =>
-  violations.map((violation) => ({
+const isExtensionElement = (el: Element | null | undefined): boolean => {
+  if (!el) return false;
+  try {
+    return el.closest(EXTENSION_ROOT_SELECTOR) !== null;
+  } catch {
+    return false;
+  }
+};
+
+const extractPrimarySelector = (target: unknown): string | null => {
+  if (Array.isArray(target)) {
+    const last = target[target.length - 1];
+    return typeof last === 'string' && last.length > 0 ? last : null;
+  }
+  return typeof target === 'string' && target.length > 0 ? target : null;
+};
+
+interface MainWorldComponentMapResponse {
+  components?: Record<
+    string,
+    { name: string; framework: ComponentFramework; depth: number; file?: string } | null
+  >;
+}
+
+const enrichViolationsWithComponents = async (
+  violations: Result[],
+  tabId?: number
+): Promise<Result[]> => {
+  const unresolvedSelectors = new Set<string>();
+
+  const firstPass = violations.map((violation) => ({
     ...violation,
     nodes: (violation.nodes || []).map((node) => {
       let componentInfo: ComponentInfo | null = null;
+      const selector = extractPrimarySelector(node.target);
       try {
-        const selector = Array.isArray(node.target)
-          ? node.target[node.target.length - 1]
-          : node.target;
-        const el = typeof selector === 'string' ? document.querySelector(selector) : null;
+        const cleanSel = selector ? selector.split('::')[0]?.trim() || selector : null;
+        const el = cleanSel ? document.querySelector(cleanSel) : null;
         if (el) {
           componentInfo = detectComponent(el);
         }
       } catch {
         // Selector may be complex or inside an iframe — skip gracefully
+      }
+
+      if (!componentInfo && selector) {
+        unresolvedSelectors.add(selector);
       }
 
       return {
@@ -60,6 +99,55 @@ const enrichViolationsWithComponents = (violations: Result[]): Result[] =>
     }),
   }));
 
+  if (
+    unresolvedSelectors.size === 0 ||
+    typeof chrome === 'undefined' ||
+    !chrome.runtime?.sendMessage
+  ) {
+    return firstPass;
+  }
+
+  let resolvedMap: Record<
+    string,
+    { name: string; framework: ComponentFramework; depth: number; file?: string } | null
+  > = {};
+  try {
+    const resp = (await chrome.runtime.sendMessage({
+      type: MessageType.RESOLVE_COMPONENTS,
+      payload: {
+        selectors: Array.from(unresolvedSelectors).slice(0, 200),
+        ...(typeof tabId === 'number' && tabId > 0 ? { tabId } : {}),
+      },
+    })) as MainWorldComponentMapResponse | undefined;
+    if (resp?.components && typeof resp.components === 'object') {
+      resolvedMap = resp.components;
+    }
+  } catch {
+    return firstPass;
+  }
+
+  if (Object.keys(resolvedMap).length === 0) {
+    return firstPass;
+  }
+
+  return firstPass.map((violation) => ({
+    ...violation,
+    nodes: (violation.nodes || []).map((node) => {
+      const existing = node as unknown as { componentName?: string | null };
+      if (existing.componentName) return node;
+      const selector = extractPrimarySelector(node.target);
+      const hit = selector ? resolvedMap[selector] : null;
+      if (!hit) return node;
+      return {
+        ...node,
+        componentName: hit.name,
+        componentFramework: hit.framework,
+        componentFile: hit.file ?? null,
+      };
+    }),
+  }));
+};
+
 export function detectUnlabelledSVGs(
   _existingViolationIds?: Set<string>
 ): ReturnType<typeof buildSyntheticViolation> | null {
@@ -68,6 +156,7 @@ export function detectUnlabelledSVGs(
 
   svgs.forEach((svg, i) => {
     try {
+      if (isExtensionElement(svg)) return;
       const style = window.getComputedStyle(svg);
       if (style.display === 'none' || style.visibility === 'hidden') return;
       if (svg.getAttribute('aria-hidden') === 'true') return;
@@ -126,6 +215,7 @@ export function detectPlaceholderOnlyLabels(): ReturnType<typeof buildSyntheticV
 
   candidates.forEach((el) => {
     try {
+      if (isExtensionElement(el)) return;
       const input = el as HTMLInputElement | HTMLTextAreaElement;
       const id = input.id;
       if (id && document.querySelector(`label[for="${id}"]`)) return;
@@ -180,6 +270,7 @@ export function detectNonTabbableRoleButton(): ReturnType<typeof buildSyntheticV
 
   candidates.forEach((el) => {
     try {
+      if (isExtensionElement(el)) return;
       if (el.getAttribute('aria-hidden') === 'true') return;
 
       const tabindex = el.getAttribute('tabindex');
@@ -235,6 +326,7 @@ export function detectMissingFocusStyles(): ReturnType<typeof buildSyntheticViol
 
   elements.forEach((el) => {
     try {
+      if (isExtensionElement(el)) return;
       const inlineStyle = (el as HTMLElement).style.outline;
       if (inlineStyle === 'none' || inlineStyle === '0px') {
         const tag = el.tagName.toLowerCase();
@@ -312,6 +404,7 @@ export function detectLabelIdMismatches(): Array<{
   try {
     const labels = document.querySelectorAll('label[for]');
     labels.forEach((label) => {
+      if (isExtensionElement(label)) return;
       const forAttr = label.getAttribute('for');
       if (!forAttr) return;
       if (!document.getElementById(forAttr)) {
@@ -394,7 +487,7 @@ function findMissedContrastElements(existingSelectors: Set<string>): Array<{
 
     cappedCandidates.forEach((el) => {
       try {
-        if (el.closest('[data-a11y-simulator], [data-a11y-overlay], #a11y-sr-root')) return;
+        if (isExtensionElement(el)) return;
 
         const style = window.getComputedStyle(el);
         if (style.display === 'none' || style.visibility === 'hidden') return;
@@ -415,7 +508,7 @@ function findMissedContrastElements(existingSelectors: Set<string>): Array<{
         .slice(0, 100)
         .forEach((el) => {
           try {
-            if (el.closest('[data-a11y-simulator], [data-a11y-overlay]')) return;
+            if (isExtensionElement(el)) return;
             const style = window.getComputedStyle(el);
             // SVG text uses fill for colour, not the CSS color property
             const fg = style.fill || style.color;
@@ -437,7 +530,7 @@ function findMissedContrastElements(existingSelectors: Set<string>): Array<{
         .slice(0, 100)
         .forEach((el) => {
           try {
-            if (el.closest('[data-a11y-simulator], [data-a11y-overlay]')) return;
+            if (isExtensionElement(el)) return;
             const input = el as HTMLInputElement | HTMLTextAreaElement;
             if (!input.placeholder) return;
             const style = window.getComputedStyle(el);
@@ -467,7 +560,7 @@ function findMissedContrastElements(existingSelectors: Set<string>): Array<{
         .slice(0, 200)
         .forEach((el) => {
           try {
-            if (el.closest('[data-a11y-simulator], [data-a11y-overlay]')) return;
+            if (isExtensionElement(el)) return;
             for (const pseudo of ['::before', '::after'] as const) {
               const pseudoStyle = window.getComputedStyle(el, pseudo);
               const content = pseudoStyle.content;
@@ -581,6 +674,7 @@ export function detectUngroupedRadioButtons(): ReturnType<typeof buildSyntheticV
   // Group radios by name
   const groups = new Map<string, HTMLInputElement[]>();
   radios.forEach((el) => {
+    if (isExtensionElement(el)) return;
     const input = el as HTMLInputElement;
     const name = input.name;
     if (!name) return;
@@ -653,6 +747,7 @@ export function detectFieldsetMissingLegend(): ReturnType<typeof buildSyntheticV
 
   fieldsets.forEach((fieldset, i) => {
     try {
+      if (isExtensionElement(fieldset)) return;
       // Check for a direct <legend> child with non-empty text
       const legend = fieldset.querySelector(':scope > legend');
       if (legend && (legend.textContent?.trim() ?? '') !== '') return;
@@ -710,6 +805,7 @@ export function detectLinkOpensNewWindow(): ReturnType<typeof buildSyntheticViol
 
   links.forEach((link, i) => {
     try {
+      if (isExtensionElement(link)) return;
       const anchor = link as HTMLAnchorElement;
 
       // Build full accessible name from multiple sources
@@ -818,7 +914,7 @@ export function detectTextSpacingWhitespace(): ReturnType<typeof buildSyntheticV
 
   candidates.forEach((el) => {
     try {
-      if (el.closest('[data-a11y-simulator], [data-a11y-overlay], #a11y-sr-root')) return;
+      if (isExtensionElement(el)) return;
 
       const passes = evaluateTextSpacingWhitespaceNode(el);
       if (!passes) {
@@ -866,7 +962,7 @@ export function detectViewportTextResize(): ReturnType<typeof buildSyntheticViol
 
   elements.forEach((el) => {
     try {
-      if (el.closest('[data-a11y-simulator], [data-a11y-overlay], #a11y-sr-root')) return;
+      if (isExtensionElement(el)) return;
 
       const htmlEl = el as HTMLElement;
       const inlineFontSize = htmlEl.style?.fontSize ?? '';
@@ -927,7 +1023,7 @@ export function detectSelectOptionsGrouped(): ReturnType<typeof buildSyntheticVi
 
   selects.forEach((select, i) => {
     try {
-      if (select.closest('[data-a11y-simulator], [data-a11y-overlay]')) return;
+      if (isExtensionElement(select)) return;
 
       const directOptions = select.querySelectorAll(':scope > option');
       const optgroups = select.querySelectorAll('optgroup');
@@ -969,7 +1065,7 @@ export function detectTableHeadersExists(): ReturnType<typeof buildSyntheticViol
 
   tables.forEach((table, i) => {
     try {
-      if (table.closest('[data-a11y-simulator], [data-a11y-overlay]')) return;
+      if (isExtensionElement(table)) return;
 
       const role = table.getAttribute('role');
       if (role === 'presentation' || role === 'none') return;
@@ -1024,9 +1120,9 @@ export function detectUncertainContrast(): ReturnType<typeof buildSyntheticViola
 
   candidatesToCheck.forEach((el) => {
     try {
-      if (el.closest('[data-a11y-simulator], [data-a11y-overlay]')) return;
+      if (isExtensionElement(el)) return;
       const htmlEl = el as HTMLElement;
-      const text = htmlEl.innerText?.trim() || '';
+      const text = (htmlEl.textContent ?? htmlEl.innerText ?? '').trim();
       if (text.length === 0) return;
 
       const style = window.getComputedStyle(htmlEl);
@@ -1037,9 +1133,13 @@ export function detectUncertainContrast(): ReturnType<typeof buildSyntheticViola
         let depth = 0;
         let foundSolid = false;
 
-        while (current && depth < 5 && current !== document.body) {
+        while (current && depth < 5) {
           const parentBg = window.getComputedStyle(current).backgroundColor;
           if (parentBg && parentBg !== 'rgba(0, 0, 0, 0)' && parentBg !== 'transparent') {
+            foundSolid = true;
+            break;
+          }
+          if (current === document.body || current === document.documentElement) {
             foundSolid = true;
             break;
           }
@@ -1155,8 +1255,8 @@ export function detectMissingAutocomplete(): ReturnType<typeof buildSyntheticVio
       const existing = (input.getAttribute('autocomplete') || '').toLowerCase().trim();
       if (existing && existing !== 'off' && existing !== 'on') return;
 
-      // Skip if inside a data-a11y overlay
-      if (input.closest('[data-a11y-simulator], [data-a11y-overlay]')) return;
+      // Skip if inside an extension overlay
+      if (isExtensionElement(input)) return;
 
       // Skip search inputs
       const role = (input.getAttribute('role') || '').toLowerCase();
@@ -1227,9 +1327,11 @@ export function detectSkipLinkFunctional(): ReturnType<typeof buildSyntheticViol
   const missed: Array<{ selector: string; html: string; fix: string }> = [];
 
   try {
-    // Find the first focusable element on the page
+    // Find the first focusable element on the page (excluding extension-injected skip links/overlays)
     const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
-    const firstFocusable = document.querySelector(FOCUSABLE) as HTMLAnchorElement | null;
+    const firstFocusable =
+      (Array.from(document.querySelectorAll(FOCUSABLE)).find((el) => !isExtensionElement(el)) as
+        HTMLAnchorElement | undefined) ?? null;
 
     // Case 1: No skip link exists at all (first focusable is not a skip link)
     if (!firstFocusable) return null;
@@ -1327,7 +1429,7 @@ export function detectHeadingHierarchySkip(): ReturnType<typeof buildSyntheticVi
         return true;
       }
     })
-    .filter((el) => !el.closest('[data-a11y-simulator], [data-a11y-overlay], #a11y-sr-root'));
+    .filter((el) => !isExtensionElement(el));
 
   if (headings.length < 2) return null;
 
@@ -1360,7 +1462,7 @@ export function detectHeadingHierarchySkip(): ReturnType<typeof buildSyntheticVi
             missed.push({
               selector,
               html: heading.outerHTML.slice(0, 120),
-              fix: `Heading jumps from h${previousLevel} to h${level} — skips h${previousLevel + 1}. Use h${previousLevel + 1} here, or restructure the document outline so heading levels increase by one at a time.`,
+              fix: `Heading jumps from h${previousLevel} to h${level} — skips h${previousLevel + 1} . Use h${previousLevel + 1} here, or restructure the document outline so heading levels increase by one at a time.`,
             });
           }
         }
@@ -1397,7 +1499,7 @@ export function detectAriaLabelMismatch(): ReturnType<typeof buildSyntheticViola
 
   candidates.forEach((el) => {
     try {
-      if (el.closest('[data-a11y-simulator], [data-a11y-overlay]')) return;
+      if (isExtensionElement(el)) return;
       if (el.getAttribute('aria-hidden') === 'true') return;
 
       const ariaLabel = (el.getAttribute('aria-label') || '').trim();
@@ -1481,7 +1583,7 @@ export function detectGenericLinkText(): ReturnType<typeof buildSyntheticViolati
 
   links.forEach((link, i) => {
     try {
-      if (link.closest('[data-a11y-simulator], [data-a11y-overlay]')) return;
+      if (isExtensionElement(link)) return;
       if (link.getAttribute('aria-hidden') === 'true') return;
 
       // Build accessible name — prefer aria-label/aria-labelledby over text
@@ -1552,7 +1654,7 @@ export function detectFocusOrderMismatch(): ReturnType<typeof buildSyntheticViol
 
   const elements = Array.from(document.querySelectorAll(FOCUSABLE)).filter((el) => {
     try {
-      if (el.closest('[data-a11y-simulator], [data-a11y-overlay]')) return false;
+      if (isExtensionElement(el)) return false;
       const style = window.getComputedStyle(el);
       return style.display !== 'none' && style.visibility !== 'hidden';
     } catch {
@@ -1703,12 +1805,14 @@ const _doScan = async (passedTabId?: number): Promise<Result[]> => {
     const targetTabId = response?.tabId ?? passedTabId;
     console.debug(`[Content/Axe] Received ${violations.length} violations`);
 
-    const enriched = enrichViolationsWithComponents(violations);
-    console.debug('[Content/Axe] Component enrichment complete');
+    const rawViolations: Result[] = [...violations];
 
     const labelMismatches = detectLabelIdMismatches();
-    if (!enriched.some((v) => v.id === 'label-for-id-mismatch') && labelMismatches.length > 0) {
-      enriched.push(
+    if (
+      !rawViolations.some((v) => v.id === 'label-for-id-mismatch') &&
+      labelMismatches.length > 0
+    ) {
+      rawViolations.push(
         buildSyntheticViolation({
           id: 'label-for-id-mismatch',
           impact: 'serious',
@@ -1727,58 +1831,58 @@ const _doScan = async (passedTabId?: number): Promise<Result[]> => {
     }
 
     // New checks:
-    const svgViolation = detectUnlabelledSVGs(new Set(enriched.map((v) => v.id)));
-    if (svgViolation) enriched.push(svgViolation);
+    const svgViolation = detectUnlabelledSVGs(new Set(rawViolations.map((v) => v.id)));
+    if (svgViolation) rawViolations.push(svgViolation);
 
     const placeholderViolation = detectPlaceholderOnlyLabels();
-    if (placeholderViolation) enriched.push(placeholderViolation);
+    if (placeholderViolation) rawViolations.push(placeholderViolation);
 
     const roleButtonViolation = detectNonTabbableRoleButton();
-    if (roleButtonViolation) enriched.push(roleButtonViolation);
+    if (roleButtonViolation) rawViolations.push(roleButtonViolation);
 
     const focusViolation = detectMissingFocusStyles();
-    if (focusViolation) enriched.push(focusViolation);
+    if (focusViolation) rawViolations.push(focusViolation);
 
     const radioViolation = detectUngroupedRadioButtons();
-    if (radioViolation) enriched.push(radioViolation);
+    if (radioViolation) rawViolations.push(radioViolation);
 
     const fieldsetViolation = detectFieldsetMissingLegend();
-    if (fieldsetViolation) enriched.push(fieldsetViolation);
+    if (fieldsetViolation) rawViolations.push(fieldsetViolation);
 
     const newWindowViolation = detectLinkOpensNewWindow();
-    if (newWindowViolation) enriched.push(newWindowViolation);
+    if (newWindowViolation) rawViolations.push(newWindowViolation);
 
     const textSpacingViolation = detectTextSpacingWhitespace();
-    if (textSpacingViolation) enriched.push(textSpacingViolation);
+    if (textSpacingViolation) rawViolations.push(textSpacingViolation);
 
     const viewportResizeViolation = detectViewportTextResize();
-    if (viewportResizeViolation) enriched.push(viewportResizeViolation);
+    if (viewportResizeViolation) rawViolations.push(viewportResizeViolation);
 
     const selectGroupedViolation = detectSelectOptionsGrouped();
-    if (selectGroupedViolation) enriched.push(selectGroupedViolation);
+    if (selectGroupedViolation) rawViolations.push(selectGroupedViolation);
 
     const tableHeadersViolation = detectTableHeadersExists();
-    if (tableHeadersViolation) enriched.push(tableHeadersViolation);
+    if (tableHeadersViolation) rawViolations.push(tableHeadersViolation);
 
     const autocompleteViolation = detectMissingAutocomplete();
-    if (autocompleteViolation) enriched.push(autocompleteViolation);
+    if (autocompleteViolation) rawViolations.push(autocompleteViolation);
 
     const skipLinkViolation = detectSkipLinkFunctional();
-    if (skipLinkViolation) enriched.push(skipLinkViolation);
+    if (skipLinkViolation) rawViolations.push(skipLinkViolation);
 
     const headingHierarchyViolation = detectHeadingHierarchySkip();
-    if (headingHierarchyViolation) enriched.push(headingHierarchyViolation);
+    if (headingHierarchyViolation) rawViolations.push(headingHierarchyViolation);
 
     const ariaLabelMismatchViolation = detectAriaLabelMismatch();
-    if (ariaLabelMismatchViolation) enriched.push(ariaLabelMismatchViolation);
+    if (ariaLabelMismatchViolation) rawViolations.push(ariaLabelMismatchViolation);
 
     const genericLinkViolation = detectGenericLinkText();
-    if (genericLinkViolation) enriched.push(genericLinkViolation);
+    if (genericLinkViolation) rawViolations.push(genericLinkViolation);
 
     const focusOrderViolation = detectFocusOrderMismatch();
-    if (focusOrderViolation) enriched.push(focusOrderViolation);
+    if (focusOrderViolation) rawViolations.push(focusOrderViolation);
 
-    overrideLandmarkSeverities(enriched);
+    overrideLandmarkSeverities(rawViolations);
 
     const needsReviewList: Result[] = response?.needsReview ? [...response.needsReview] : [];
     const uncertainContrastViolation = detectUncertainContrast();
@@ -1786,23 +1890,20 @@ const _doScan = async (passedTabId?: number): Promise<Result[]> => {
       needsReviewList.push(uncertainContrastViolation);
     }
 
-    if (needsReviewList.length > 0) {
-      (enriched as unknown as { needsReview?: Result[] }).needsReview = needsReviewList;
-    }
-
     // FIX 4: Fix color-contrast undercount: expand background detection
     const existingContrastSelectors = new Set(
-      enriched
+      rawViolations
         .filter((v) => v.id === 'color-contrast')
         .flatMap((v) =>
-          v.nodes.map((n) => (Array.isArray(n.target) ? String(n.target[0]) : String(n.target)))
+          (v.nodes || []).map((n) =>
+            Array.isArray(n.target) ? String(n.target[0]) : String(n.target)
+          )
         )
     );
 
     const missedContrast = findMissedContrastElements(existingContrastSelectors);
     if (missedContrast.length > 0) {
-      // Find or create the color-contrast violation entry
-      let existing = enriched.find((v) => v.id === 'color-contrast');
+      let existing = rawViolations.find((v) => v.id === 'color-contrast');
       if (!existing) {
         existing = {
           id: 'color-contrast',
@@ -1813,10 +1914,11 @@ const _doScan = async (passedTabId?: number): Promise<Result[]> => {
           helpUrl: 'https://dequeuniversity.com/rules/axe/4.11/color-contrast',
           nodes: [],
         } as unknown as Result;
-        enriched.push(existing);
+        rawViolations.push(existing);
+      } else if (!Array.isArray(existing.nodes)) {
+        existing.nodes = [];
       }
 
-      // Append missed nodes to existing violation
       missedContrast.forEach((m) => {
         existing!.nodes.push({
           html: m.html,
@@ -1838,11 +1940,20 @@ const _doScan = async (passedTabId?: number): Promise<Result[]> => {
           ],
           all: [],
           none: [],
-          componentName: null,
-          componentFramework: null,
-          componentFile: null,
         } as unknown as (typeof existing.nodes)[0]);
       });
+    }
+
+    // Apply user minSeverity setting uniformly across BOTH axe-core and custom content-script rules
+    const minSeverity =
+      (await getFromStorage<MinSeverity>('minSeverity', 'minor', 'sync')) ?? 'minor';
+    const thresholdFiltered = rawViolations.filter((v) => meetsThreshold(v.impact, minSeverity));
+
+    // Enrich all merged violation nodes (both axe-core and custom rules) with framework component info
+    const enriched = await enrichViolationsWithComponents(thresholdFiltered, targetTabId);
+
+    if (needsReviewList.length > 0) {
+      (enriched as unknown as { needsReview?: Result[] }).needsReview = needsReviewList;
     }
 
     if (typeof targetTabId === 'number' && targetTabId > 0) {

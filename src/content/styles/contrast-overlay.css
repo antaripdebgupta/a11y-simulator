@@ -196,8 +196,10 @@
   background: rgba(255, 255, 255, 0.2);
   color: #ffffff;
   border-radius: 4px;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -592,6 +594,11 @@
 
 #a11y-contrast-overlay .a11y-contrast-filter-btn {
   padding: 2px 7px;
+  min-width: 24px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border-radius: 4px;
   font-size: 10px;
   font-weight: 700;
@@ -637,7 +644,8 @@
   color: #ffffff;
   border-radius: 4px;
   min-width: 24px;
-  height: 22px;
+  min-height: 24px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;

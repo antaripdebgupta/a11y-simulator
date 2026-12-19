@@ -98,32 +98,43 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 0;
 }
 
 .onboarding-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.onboarding-dot::before {
+  content: '';
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: #d1d5db;
-  border: none;
-  padding: 0;
-  cursor: pointer;
   transition:
     background-color 0.2s,
     transform 0.15s;
 }
 
-.onboarding-dot:hover {
+.onboarding-dot:hover::before {
   transform: scale(1.2);
 }
 
-.onboarding-dot--active {
+.onboarding-dot--active::before {
   background: #3b82f6;
   transform: scale(1.1);
 }
 
-.onboarding-dot--done {
+.onboarding-dot--done::before {
   background: #93c5fd;
 }
 
@@ -204,7 +215,7 @@
 
 .onboarding-example-tag {
   font-size: 10px;
-  color: #9ca3af;
+  color: #5f6673;
   margin-top: 4px;
 }
 

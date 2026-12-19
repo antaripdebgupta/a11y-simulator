@@ -1,8 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   MessageType,
   type Message,
-  type ViolationCountPayload,
   type ScanErrorPayload,
   type ColourBlindMode,
   type SetColourBlindModePayload,
@@ -378,8 +377,45 @@ export const Popup: React.FC = () => {
   }, [settings.intervalScanSeconds]);
 
   const [exportDropdownOpen, setExportDropdownOpen] = useState(false);
+  const exportTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
+  const activeTabIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!exportDropdownOpen) return;
+    const firstItem = exportMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]');
+    firstItem?.focus();
+  }, [exportDropdownOpen]);
+
+  const handleExportMenuKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(
+      exportMenuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []
+    );
+    if (items.length === 0) return;
+    const currentIdx = items.indexOf(document.activeElement as HTMLButtonElement);
+
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      setExportDropdownOpen(false);
+      exportTriggerRef.current?.focus();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const next = items[(currentIdx + 1) % items.length];
+      next?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const prev = items[(currentIdx - 1 + items.length) % items.length];
+      prev?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    }
+  }, []);
 
   const completeOnboarding = useCallback(async (): Promise<void> => {
     try {
@@ -481,6 +517,7 @@ export const Popup: React.FC = () => {
     const init = async (): Promise<void> => {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       const activeTabId = typeof tab?.id === 'number' && tab.id > 0 ? tab.id : null;
+      activeTabIdRef.current = activeTabId;
 
       const syncKeys = [
         SK.AXE,
@@ -506,7 +543,7 @@ export const Popup: React.FC = () => {
         'a11y_violation_count',
       ];
       if (activeTabId !== null) {
-        localKeys.push(`violationCount_${activeTabId}`);
+        localKeys.push(`violationCount_${activeTabId}`, `scanSummary_${activeTabId}`);
       }
 
       const [rawSync, rawLocal] = await Promise.all([
@@ -526,16 +563,39 @@ export const Popup: React.FC = () => {
       const shouldOnboard = stored['onboarding_complete'] === false;
       setShowOnboarding(shouldOnboard);
 
-      setPreviousViolationCount(
-        stored.previousViolationCount !== undefined && stored.previousViolationCount !== null
-          ? Number(stored.previousViolationCount)
-          : null
-      );
-      setLastDeltaDirection((stored.lastDeltaDirection as any) ?? null);
+      const tabSummary =
+        activeTabId !== null
+          ? (stored[`scanSummary_${activeTabId}`] as
+              | {
+                  violationCount?: number;
+                  severityCounts?: SeverityCounts;
+                  previousViolationCount?: number | null;
+                  lastDeltaDirection?: 'up' | 'down' | 'same' | null;
+                }
+              | undefined)
+          : undefined;
 
-      if (stored.a11y_severity_counts) {
-        setSeverityCounts(stored.a11y_severity_counts as SeverityCounts);
+      if (tabSummary) {
+        setPreviousViolationCount(
+          typeof tabSummary.previousViolationCount === 'number'
+            ? tabSummary.previousViolationCount
+            : null
+        );
+        setLastDeltaDirection(tabSummary.lastDeltaDirection ?? null);
+        setSeverityCounts(tabSummary.severityCounts ?? DEFAULT_SEVERITY_COUNTS);
+      } else if (activeTabId === null) {
+        setPreviousViolationCount(
+          stored.previousViolationCount !== undefined && stored.previousViolationCount !== null
+            ? Number(stored.previousViolationCount)
+            : null
+        );
+        setLastDeltaDirection((stored.lastDeltaDirection as any) ?? null);
+        setSeverityCounts(
+          (stored.a11y_severity_counts as SeverityCounts) ?? DEFAULT_SEVERITY_COUNTS
+        );
       } else {
+        setPreviousViolationCount(null);
+        setLastDeltaDirection(null);
         setSeverityCounts(DEFAULT_SEVERITY_COUNTS);
       }
 
@@ -576,15 +636,20 @@ export const Popup: React.FC = () => {
       });
 
       let hasCachedCount = false;
-      if (stored.a11y_violation_count !== undefined) {
-        setViolationCount(stored.a11y_violation_count as number);
-        hasCachedCount = true;
-      } else if (activeTabId !== null) {
-        const cached = stored[`violationCount_${activeTabId}`];
+      if (activeTabId !== null) {
+        const cached =
+          typeof tabSummary?.violationCount === 'number'
+            ? tabSummary.violationCount
+            : stored[`violationCount_${activeTabId}`];
         if (typeof cached === 'number' && Number.isFinite(cached)) {
           setViolationCount(Math.max(0, Math.trunc(cached)));
           hasCachedCount = true;
+        } else {
+          setViolationCount(0);
         }
+      } else if (stored.a11y_violation_count !== undefined) {
+        setViolationCount(stored.a11y_violation_count as number);
+        hasCachedCount = true;
       }
 
       // Firefox auto-scan trigger — only run if no cached results exist
@@ -602,7 +667,16 @@ export const Popup: React.FC = () => {
 
     void init();
 
-    const handleMessage = (message: Message): void => {
+    const handleMessage = (message: Message, sender: chrome.runtime.MessageSender): void => {
+      // Ignore scan progress/count events coming from background tabs or the Site Crawler tab
+      if (
+        sender?.tab?.id !== undefined &&
+        activeTabIdRef.current !== null &&
+        sender.tab.id !== activeTabIdRef.current
+      ) {
+        return;
+      }
+
       if (message.type === MessageType.SCAN_STARTED) {
         setIsScanning(true);
         setScanError(null);
@@ -619,11 +693,6 @@ export const Popup: React.FC = () => {
         setIsScanning(false);
         setIsAutoRescanning(false);
         setScanError(null);
-        const payload = message.payload as ViolationCountPayload | undefined;
-        if (typeof payload?.count === 'number' && Number.isFinite(payload.count)) {
-          const newCount = Math.max(0, Math.trunc(payload.count));
-          setViolationCount(newCount);
-        }
       }
     };
 
@@ -634,6 +703,38 @@ export const Popup: React.FC = () => {
       areaName: string
     ) => {
       if (areaName === 'local') {
+        const currentTabId = activeTabIdRef.current;
+        if (currentTabId !== null) {
+          const summaryKey = `scanSummary_${currentTabId}`;
+          const countKey = `violationCount_${currentTabId}`;
+          if (changes[summaryKey]?.newValue) {
+            const summary = changes[summaryKey].newValue as {
+              violationCount?: number;
+              severityCounts?: SeverityCounts;
+              previousViolationCount?: number | null;
+              lastDeltaDirection?: 'up' | 'down' | 'same' | null;
+            };
+            if (typeof summary.violationCount === 'number') {
+              setViolationCount(Math.max(0, Math.trunc(summary.violationCount)));
+            }
+            setSeverityCounts(summary.severityCounts ?? DEFAULT_SEVERITY_COUNTS);
+            setPreviousViolationCount(
+              typeof summary.previousViolationCount === 'number'
+                ? summary.previousViolationCount
+                : null
+            );
+            setLastDeltaDirection(summary.lastDeltaDirection ?? null);
+            return;
+          }
+          if (changes[countKey]) {
+            const newCount = changes[countKey].newValue;
+            if (typeof newCount === 'number' && Number.isFinite(newCount)) {
+              setViolationCount(Math.max(0, Math.trunc(newCount)));
+            }
+          }
+          return;
+        }
+
         if (
           changes.a11y_violation_count &&
           typeof changes.a11y_violation_count.newValue === 'number'
@@ -656,19 +757,6 @@ export const Popup: React.FC = () => {
             (changes.a11y_severity_counts.newValue as SeverityCounts) ?? DEFAULT_SEVERITY_COUNTS
           );
         }
-
-        void chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
-          const tabId = tab?.id;
-          if (typeof tabId === 'number' && tabId > 0) {
-            const countKey = `violationCount_${tabId}`;
-            if (changes[countKey]) {
-              const newCount = changes[countKey].newValue;
-              if (typeof newCount === 'number' && Number.isFinite(newCount)) {
-                setViolationCount(Math.max(0, Math.trunc(newCount)));
-              }
-            }
-          }
-        });
       } else if (areaName === 'sync') {
         setFeatureState((prev) => {
           let updated = false;
@@ -863,6 +951,7 @@ export const Popup: React.FC = () => {
     const featureDefaults = {
       [SK.AXE]: false,
       [SK.TAB_ORDER]: false,
+      [SK.CONTRAST_OVERLAY]: false,
       [SK.SCREEN_READER]: false,
       [SK.KEYBOARD_ONLY]: false,
       [SK.FOCUS_INDICATORS]: false,
@@ -1025,8 +1114,7 @@ export const Popup: React.FC = () => {
                                   style={{
                                     fontSize: '10px',
                                     marginLeft: '6px',
-                                    opacity: 0.7,
-                                    color: 'red',
+                                    color: '#b91c1c',
                                   }}
                                 >
                                   Coming soon
@@ -1278,6 +1366,7 @@ export const Popup: React.FC = () => {
           <div className="footer-actions">
             <div className="export-container">
               <button
+                ref={exportTriggerRef}
                 type="button"
                 className={`footer-icon-btn ${exportDropdownOpen ? 'footer-icon-btn--active' : ''}`}
                 onClick={() => setExportDropdownOpen(!exportDropdownOpen)}
@@ -1289,7 +1378,13 @@ export const Popup: React.FC = () => {
               </button>
 
               {exportDropdownOpen && (
-                <div className="export-dropdown" role="menu" aria-label="Export options">
+                <div
+                  ref={exportMenuRef}
+                  className="export-dropdown"
+                  role="menu"
+                  aria-label="Export options"
+                  onKeyDown={handleExportMenuKeyDown}
+                >
                   <button
                     type="button"
                     className="export-item"

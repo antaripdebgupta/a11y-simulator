@@ -4,6 +4,7 @@ import { MessageType } from '../../shared/messages';
 import { sendToActiveTab } from '../../shared/messaging';
 import { getCodeFix, hasCodeFix, type FixContext } from '../../shared/code-fixes';
 import { getCriterionForRule } from '../../shared/wcag-criteria';
+import { safeHttpUrl } from '../../shared/utils';
 
 interface ViolationCardProps {
   violation: Result;
@@ -422,7 +423,7 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({
               </div>
 
               <a
-                href={fix.docsUrl}
+                href={safeHttpUrl(fix.docsUrl)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="violation-fix__docs"
@@ -437,7 +438,7 @@ export const ViolationCard: React.FC<ViolationCardProps> = ({
       <footer className="violation-card__footer">
         {!fix && (
           <a
-            href={violation.helpUrl}
+            href={safeHttpUrl(violation.helpUrl)}
             target="_blank"
             rel="noopener noreferrer"
             className="violation-card__learn-more"

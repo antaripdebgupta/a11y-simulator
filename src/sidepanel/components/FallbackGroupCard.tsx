@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { safeHttpUrl } from '../../shared/utils';
 
 export interface FallbackGroup {
   ruleId: string;
@@ -41,7 +42,7 @@ export const FallbackGroupCard: React.FC<FallbackGroupCardProps> = ({
           <span className={`sev-tag sev-tag--${group.impact}`}>{group.impact}</span>
           <code className="fallback-group-card__rule-id">{group.ruleId}</code>
           <a
-            href={group.helpUrl}
+            href={safeHttpUrl(group.helpUrl)}
             target="_blank"
             rel="noopener noreferrer"
             className="fallback-group-card__learn-more"

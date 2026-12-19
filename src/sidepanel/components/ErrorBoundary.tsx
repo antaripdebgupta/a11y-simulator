@@ -22,6 +22,22 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public override componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('[SidePanel] Uncaught error:', error, info);
+    try {
+      if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+        chrome.runtime
+          .sendMessage({
+            type: MessageType.LOG_ERROR,
+            payload: {
+              surface: 'SidePanel',
+              error: error?.message || String(error),
+              stack: info.componentStack || error.stack || '',
+            },
+          })
+          .catch(() => {});
+      }
+    } catch {
+      // Ignore closed channel
+    }
   }
 
   private handleTryAgain = (): void => {

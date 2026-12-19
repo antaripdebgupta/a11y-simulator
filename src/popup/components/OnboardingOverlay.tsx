@@ -118,7 +118,7 @@ export const OnboardingOverlay: React.FC<OnboardingOverlayProps> = ({ onComplete
             </div>
             <div
               className="onboarding-severity-cell"
-              style={{ color: '#9ca3af', backgroundColor: '#f3f4f6' }}
+              style={{ color: '#4b5563', backgroundColor: '#f3f4f6' }}
             >
               <span className="count">0</span>
               <span>MODERATE</span>

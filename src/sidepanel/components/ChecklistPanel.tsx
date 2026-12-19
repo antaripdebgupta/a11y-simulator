@@ -28,9 +28,17 @@ export const ChecklistPanel: React.FC = () => {
 
   const persistChecked = useCallback(
     async (nextChecked: CheckedMap) => {
+      const MAX_CHECKLIST_URLS = 100;
       const allState =
         (await getFromStorage<Record<string, Record<string, boolean>>>('checklistState')) ?? {};
+      delete allState[pageUrl];
       allState[pageUrl] = nextChecked;
+      const keys = Object.keys(allState);
+      if (keys.length > MAX_CHECKLIST_URLS) {
+        for (const oldKey of keys.slice(0, keys.length - MAX_CHECKLIST_URLS)) {
+          delete allState[oldKey];
+        }
+      }
       await setInStorage('checklistState', allState);
     },
     [pageUrl]

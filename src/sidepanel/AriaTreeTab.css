@@ -52,7 +52,7 @@
   display: inline-block;
   width: 14px;
   font-size: 10px;
-  color: #9ca3af;
+  color: #6b7280;
   flex-shrink: 0;
   text-align: center;
   line-height: 1;
@@ -87,7 +87,7 @@
 .aria-tree__tag {
   font-family: 'SFMono-Regular', 'Consolas', 'Liberation Mono', 'Menlo', monospace;
   font-size: 10px;
-  color: #9ca3af;
+  color: #5f6673;
   flex-shrink: 0;
   white-space: nowrap;
 }
@@ -160,7 +160,7 @@
 
 .aria-tree__role-pill--generic {
   background-color: var(--color-background-secondary) !important;
-  color: var(--color-role-generic) !important;
+  color: #374151 !important;
   border: 1px solid var(--color-border) !important;
 }
 
@@ -216,7 +216,8 @@
   transform: scale(1.15);
 }
 
-.aria-tree__row:hover .aria-tree__inspect-btn {
+.aria-tree__row:hover .aria-tree__inspect-btn,
+.aria-tree__row:focus-visible .aria-tree__inspect-btn {
   opacity: 1;
 }
 

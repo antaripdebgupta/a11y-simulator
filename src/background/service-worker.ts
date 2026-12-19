@@ -1,18 +1,30 @@
-import { runAxeScanForTab } from './axe-runner';
+import { runAxeScanForTab, resolveComponentsForTab } from './axe-runner';
 import type { Result } from 'axe-core';
-import { splitViolations, computeSeverityCounts } from '../shared/violation-utils';
+import {
+  splitViolations,
+  computeSeverityCounts,
+  buildSyntheticViolation,
+} from '../shared/violation-utils';
 import {
   MessageType,
   type Message,
   type RequestAxeScanPayload,
+  type ResolveComponentsPayload,
   type ViolationCountPayload,
+  type ToggleAxePayload,
   type ToggleTabOrderPayload,
   type StartCrawlPayload,
 } from '../shared/messages';
 import { meetsThreshold, type MinSeverity } from '../shared/constants';
 import { computeScore, type SeverityCounts } from '../shared/score';
 import type { ScanHistoryEntry } from '../shared/storage';
-import { startCrawl, stopCrawl, getCrawlStatus } from './crawler';
+import {
+  startCrawl,
+  stopCrawl,
+  getCrawlStatus,
+  getActiveCrawlTabId,
+  recoverOrCleanupStaleCrawl,
+} from './crawler';
 import { openSidePanel, IS_FIREFOX } from '../shared/platform';
 import { MAX_HISTORY_PER_URL, normaliseHistoryUrl } from '../shared/utils';
 
@@ -58,7 +70,7 @@ export const getBadgeState = (count: number): { text: string; color: string } =>
   return { text, color };
 };
 
-const updateBadge = async (tabId: number | undefined, count: number): Promise<void> => {
+export const updateBadge = async (tabId: number | undefined, count: number): Promise<void> => {
   const normalizedCount = normalizeCount(count);
 
   const showBadgeRes = await chrome.storage.sync.get('showBadgeCount');
@@ -74,11 +86,15 @@ const updateBadge = async (tabId: number | undefined, count: number): Promise<vo
   }
 
   const badgeScope = typeof tabId === 'number' && tabId > 0 ? { tabId } : {};
-  console.debug(
-    `[Service Worker] Updating badge for tab ${tabId}: count=${normalizedCount}, text="${text}", color=${color}`
-  );
-  await chrome.action.setBadgeBackgroundColor({ color, ...badgeScope });
-  await chrome.action.setBadgeText({ text, ...badgeScope });
+  try {
+    await chrome.action.setBadgeBackgroundColor({ color, ...badgeScope });
+    await chrome.action.setBadgeText({ text, ...badgeScope });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes('No tab with id') && !msg.includes('was removed')) {
+      console.error('[Service Worker] Failed to update badge:', err);
+    }
+  }
 };
 
 const resetBadge = async (tabId: number): Promise<void> => {
@@ -87,8 +103,12 @@ const resetBadge = async (tabId: number): Promise<void> => {
   const autoScan = res.autoScan !== false;
 
   const text = showBadge && autoScan ? '...' : '';
-  await chrome.action.setBadgeBackgroundColor({ color: BADGE_COLORS.idle, tabId });
-  await chrome.action.setBadgeText({ text, tabId });
+  try {
+    await chrome.action.setBadgeBackgroundColor({ color: BADGE_COLORS.idle, tabId });
+    await chrome.action.setBadgeText({ text, tabId });
+  } catch {
+    // Tab may have closed before badge reset completed — safe to ignore
+  }
 };
 
 const MAX_HISTORY_TOTAL = 200;
@@ -119,7 +139,10 @@ async function updateScanHistory(
     const otherEntries = allHistory.filter((h) => h.url !== normUrl);
 
     const last = urlEntries[0];
-    if (last && isDuplicateScan(last, newEntry)) {
+    const lastTime = last ? Date.parse(last.timestamp) : Number.NaN;
+    const rapidFollowUp =
+      Number.isFinite(lastTime) && Date.now() - lastTime >= 0 && Date.now() - lastTime < 1000;
+    if (last && (rapidFollowUp || isDuplicateScan(last, newEntry))) {
       last.timestamp = newEntry.timestamp;
       await chrome.storage.local.set({
         scanHistory: [last, ...urlEntries.slice(1), ...otherEntries].slice(0, MAX_HISTORY_TOTAL),
@@ -146,8 +169,105 @@ function isDuplicateScan(existing: ScanHistoryEntry, incoming: ScanHistoryEntry)
   );
 }
 
+export interface TabScanSummary {
+  violationCount: number;
+  severityCounts: SeverityCounts;
+  score: number;
+  grade: string;
+  label: string;
+  bestPracticeCount: number;
+  totalCount: number;
+  previousViolationCount: number | null;
+  lastDeltaDirection: 'up' | 'down' | 'same' | null;
+}
+
+const persistTabScanSummary = async (
+  tabId: number,
+  rawViolations: Result[],
+  options: {
+    needsReview?: Result[];
+    tabUrl?: string;
+    writeViolationsKey?: boolean;
+  } = {}
+): Promise<{ filteredViolations: Result[]; summary: TabScanSummary }> => {
+  const syncSettings = await chrome.storage.sync.get(['minSeverity']);
+  const minSeverity = (syncSettings.minSeverity as MinSeverity) || 'minor';
+  const filteredViolations = rawViolations.filter((v) => meetsThreshold(v.impact, minSeverity));
+
+  const { wcag, bp: bestPractice } = splitViolations(filteredViolations);
+  const wcagCount = wcag.length;
+  const severityCounts = computeSeverityCounts(wcag);
+  const { score, grade, label } = computeScore(severityCounts);
+
+  const summaryKey = `scanSummary_${tabId}`;
+  const prevStored = await chrome.storage.local.get([summaryKey, 'previousViolationCount']);
+  const existingTabSummary = prevStored[summaryKey] as TabScanSummary | undefined;
+  const prev =
+    typeof existingTabSummary?.violationCount === 'number'
+      ? existingTabSummary.violationCount
+      : typeof prevStored.previousViolationCount === 'number'
+        ? (prevStored.previousViolationCount as number)
+        : null;
+  const delta = prev !== null ? wcagCount - prev : null;
+  const lastDeltaDirection: 'up' | 'down' | 'same' | null =
+    delta === null ? null : delta > 0 ? 'up' : delta < 0 ? 'down' : 'same';
+
+  const summary: TabScanSummary = {
+    violationCount: wcagCount,
+    severityCounts,
+    score,
+    grade,
+    label,
+    bestPracticeCount: bestPractice.length,
+    totalCount: filteredViolations.length,
+    previousViolationCount: prev,
+    lastDeltaDirection,
+  };
+
+  const isCrawlBackgroundTab = getActiveCrawlTabId() === tabId;
+
+  const updates: Record<string, unknown> = {
+    [summaryKey]: summary,
+    [`violationCount_${tabId}`]: wcagCount,
+  };
+
+  if (options.writeViolationsKey) {
+    updates[`violations_${tabId}`] = filteredViolations;
+  }
+  if (options.needsReview !== undefined) {
+    updates[`needs_review_${tabId}`] = options.needsReview;
+  }
+
+  // Only update global singleton keys when scanning a user tab (never during background crawler scans)
+  if (!isCrawlBackgroundTab) {
+    Object.assign(updates, {
+      a11y_violation_count: wcagCount,
+      a11y_severity_counts: severityCounts,
+      a11y_score: score,
+      a11y_grade: grade,
+      a11y_score_label: label,
+      a11y_best_practice_count: bestPractice.length,
+      a11y_total_count: filteredViolations.length,
+      previousViolationCount: wcagCount,
+      lastDeltaDirection,
+    });
+  }
+
+  await chrome.storage.local.set(updates);
+
+  if (!isCrawlBackgroundTab && options.tabUrl) {
+    await updateScanHistory(options.tabUrl, wcagCount, severityCounts, score, grade);
+  }
+
+  if (!isCrawlBackgroundTab) {
+    await updateBadge(tabId, wcagCount);
+  }
+
+  return { filteredViolations, summary };
+};
+
 const handleViolationMessage = async (
-  message: Message<ViolationCountPayload>,
+  _message: Message<ViolationCountPayload>,
   sender: chrome.runtime.MessageSender
 ): Promise<void> => {
   const tabId = sender.tab?.id;
@@ -155,47 +275,103 @@ const handleViolationMessage = async (
 
   const stored = await chrome.storage.local.get(`violations_${tabId}`);
   const storedViolations = (stored[`violations_${tabId}`] || []) as Result[];
-  const { wcag, bp: bestPractice } = splitViolations(storedViolations);
-  const wcagCount = wcag.length;
+  const tabUrl = sender.tab?.url || '';
 
-  console.debug(
-    `[Service Worker] Received VIOLATION_COUNT from tab ${tabId}: raw count = ${message.payload?.count}, wcag count = ${wcagCount}`
-  );
-
-  const severityCounts = computeSeverityCounts(wcag);
-  const { score, grade, label } = computeScore(severityCounts);
-  await chrome.storage.local.set({
-    a11y_violation_count: wcagCount,
-    a11y_severity_counts: severityCounts,
-    a11y_score: score,
-    a11y_grade: grade,
-    a11y_score_label: label,
-    a11y_best_practice_count: bestPractice.length,
-    a11y_total_count: storedViolations.length,
+  await persistTabScanSummary(tabId, storedViolations, {
+    tabUrl,
+    writeViolationsKey: true,
   });
-
-  const prevStored = await chrome.storage.local.get('previousViolationCount');
-  const prev =
-    typeof prevStored.previousViolationCount === 'number'
-      ? (prevStored.previousViolationCount as number)
-      : null;
-  const delta = prev !== null ? wcagCount - prev : null;
-  await chrome.storage.local.set({
-    previousViolationCount: wcagCount,
-    lastDeltaDirection: delta === null ? null : delta > 0 ? 'up' : delta < 0 ? 'down' : 'same',
-  });
-
-  await chrome.storage.local.set({ [`violationCount_${tabId}`]: wcagCount });
-  await updateBadge(tabId, wcagCount);
 };
+
+function isValidStartCrawlPayload(value: unknown): value is StartCrawlPayload {
+  if (!value || typeof value !== 'object') return false;
+  const p = value as Record<string, unknown>;
+  return (
+    typeof p.startUrl === 'string' &&
+    p.startUrl.trim().length > 0 &&
+    typeof p.maxPages === 'number' &&
+    Number.isFinite(p.maxPages) &&
+    p.maxPages >= 1 &&
+    p.maxPages <= 50 &&
+    typeof p.sameDomainOnly === 'boolean' &&
+    typeof p.includeSubdomains === 'boolean' &&
+    typeof p.respectRobotsTxt === 'boolean' &&
+    Array.isArray(p.excludePatterns)
+  );
+}
+
+export async function sweepOrphanedTabStorage(): Promise<void> {
+  try {
+    const [allStorage, openTabs] = await Promise.all([
+      chrome.storage.local.get(),
+      chrome.tabs.query({}),
+    ]);
+    const openIds = new Set(
+      openTabs
+        .map((t) => t.id)
+        .filter((id): id is number => typeof id === 'number' && id > 0)
+        .map(String)
+    );
+    const staleKeys = Object.keys(allStorage).filter((key) => {
+      const m = /^(?:violations|needs_review|violationCount|scanSummary)_(\d+)$/.exec(key);
+      return m !== null && !openIds.has(m[1]!);
+    });
+    if (staleKeys.length > 0) {
+      await chrome.storage.local.remove(staleKeys);
+    }
+  } catch {
+    // Ignore when tabs/storage APIs are unavailable in isolated unit tests
+  }
+}
+
+export function isTrustedSender(sender: chrome.runtime.MessageSender): boolean {
+  if (!sender) return false;
+  if (typeof chrome !== 'undefined' && chrome.runtime?.id && sender.id) {
+    return sender.id === chrome.runtime.id;
+  }
+  return true;
+}
+
+export function isExtensionUiSender(sender: chrome.runtime.MessageSender): boolean {
+  if (!isTrustedSender(sender)) {
+    return false;
+  }
+
+  if (typeof chrome !== 'undefined' && typeof chrome.runtime?.getURL === 'function') {
+    const baseUrl = chrome.runtime.getURL('');
+    if (baseUrl && typeof sender.url === 'string') {
+      return sender.url.startsWith(baseUrl);
+    }
+  }
+
+  // Unit-test/fallback environments may not expose an extension URL.
+  return !sender.tab;
+}
+
+const UI_ONLY_MESSAGE_TYPES = new Set<string>([
+  MessageType.START_CRAWL,
+  MessageType.STOP_CRAWL,
+  MessageType.RESET_ALL_FEATURES,
+]);
 
 const handleAxeScanRequest = async (
   message: Message<RequestAxeScanPayload>,
   sender: chrome.runtime.MessageSender
 ): Promise<{ violations: unknown[]; needsReview?: unknown[]; tabId?: number }> => {
   const requestedTabId = message.payload?.tabId;
+  const allowRequestedTabId = isExtensionUiSender(sender);
+  if (
+    !allowRequestedTabId &&
+    typeof requestedTabId === 'number' &&
+    sender.tab?.id !== undefined &&
+    requestedTabId !== sender.tab.id
+  ) {
+    return { violations: [] };
+  }
   const tabId =
-    typeof requestedTabId === 'number' && requestedTabId > 0 ? requestedTabId : sender.tab?.id;
+    allowRequestedTabId && typeof requestedTabId === 'number' && requestedTabId > 0
+      ? requestedTabId
+      : sender.tab?.id;
 
   console.debug(
     `[Service Worker] REQUEST_AXE_SCAN received from tab ${sender.tab?.id}, executing on tab ${tabId}`
@@ -214,54 +390,20 @@ const handleAxeScanRequest = async (
       return { violations: [], tabId };
     }
 
-    await resetBadge(tabId);
+    if (getActiveCrawlTabId() !== tabId) {
+      await resetBadge(tabId);
+    }
 
     const violations = await runAxeScanForTab(tabId);
     const needsReview = (violations as unknown as { needsReview?: Result[] }).needsReview ?? [];
+    const tabUrl = tab?.url || '';
 
-    const syncSettings = await chrome.storage.sync.get(['minSeverity']);
-    const minSeverity = (syncSettings.minSeverity as MinSeverity) || 'minor';
-
-    const filteredViolations = violations.filter((v) => meetsThreshold(v.impact, minSeverity));
-
-    const { wcag, bp: bestPractice } = splitViolations(filteredViolations);
-    const wcagCount = wcag.length;
-
-    const severityCounts = computeSeverityCounts(wcag);
-    const { score, grade, label } = computeScore(severityCounts);
-
-    const prevStored = await chrome.storage.local.get('previousViolationCount');
-    const prev =
-      typeof prevStored.previousViolationCount === 'number'
-        ? (prevStored.previousViolationCount as number)
-        : null;
-    const delta = prev !== null ? wcagCount - prev : null;
-
-    await chrome.storage.local.set({
-      a11y_violation_count: wcagCount,
-      a11y_severity_counts: severityCounts,
-      a11y_score: score,
-      a11y_grade: grade,
-      a11y_score_label: label,
-      a11y_best_practice_count: bestPractice.length,
-      a11y_total_count: filteredViolations.length,
-      previousViolationCount: wcagCount,
-      lastDeltaDirection: delta === null ? null : delta > 0 ? 'up' : delta < 0 ? 'down' : 'same',
-      [`violations_${tabId}`]: filteredViolations,
-      [`needs_review_${tabId}`]: needsReview,
-      [`violationCount_${tabId}`]: wcagCount,
+    const { filteredViolations } = await persistTabScanSummary(tabId, violations, {
+      needsReview,
+      tabUrl,
+      writeViolationsKey: true,
     });
 
-    const tabUrl = tab?.url || '';
-    if (tabUrl) {
-      await updateScanHistory(tabUrl, wcagCount, severityCounts, score, grade);
-    }
-
-    await updateBadge(tabId, wcagCount);
-
-    console.debug(
-      `[Service Worker] Axe scan complete: ${wcagCount} WCAG, ${bestPractice.length} best practice violations found`
-    );
     return { violations: filteredViolations, needsReview, tabId };
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
@@ -311,14 +453,20 @@ const handleTabOrderToggle = async (
   }
 };
 
-const processMessage = (
+export const processMessage = (
   message: Message,
   sender: chrome.runtime.MessageSender,
   sendResponse: (response?: unknown) => void
 ): boolean => {
-  console.debug(
-    `[Service Worker] Message received: type=${message.type}, sender tab=${sender.tab?.id}`
-  );
+  if (!isTrustedSender(sender)) {
+    sendResponse({ success: false, error: 'Untrusted message sender' });
+    return false;
+  }
+
+  if (UI_ONLY_MESSAGE_TYPES.has(message.type) && !isExtensionUiSender(sender)) {
+    sendResponse({ success: false, error: 'Forbidden message sender' });
+    return false;
+  }
 
   if (message.type === 'PING_SW') {
     sendResponse({ alive: true });
@@ -331,7 +479,11 @@ const processMessage = (
   }
 
   if (message.type === MessageType.START_CRAWL) {
-    const payload = message.payload as StartCrawlPayload;
+    if (!isValidStartCrawlPayload(message.payload)) {
+      sendResponse({ error: 'Invalid crawl configuration' });
+      return false;
+    }
+    const payload = message.payload;
     if (getCrawlStatus() === 'running') {
       sendResponse({ error: 'Crawl already running' });
       return false;
@@ -385,6 +537,93 @@ const processMessage = (
     return true;
   }
 
+  if (message.type === MessageType.TOGGLE_AXE) {
+    if (!isExtensionUiSender(sender)) {
+      sendResponse({ success: false, error: 'Forbidden message sender' });
+      return false;
+    }
+    const payload = (message.payload ?? {}) as ToggleAxePayload;
+    void (async () => {
+      try {
+        const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        const tabId = activeTab?.id;
+        if (tabId) {
+          await chrome.tabs.sendMessage(tabId, message).catch(() => {});
+          if (!payload.enabled) {
+            await chrome.action.setBadgeText({ text: '', tabId }).catch(() => {});
+          }
+        }
+        sendResponse({ success: true });
+      } catch (err) {
+        sendResponse({ success: false, error: String(err) });
+      }
+    })();
+    return true;
+  }
+
+  if (message.type === MessageType.FOCUS_OBSCURED_STICKY_DETECTED) {
+    const tabId = sender.tab?.id;
+    const payload = (message.payload ?? {}) as { selector?: string };
+    const selector =
+      typeof payload.selector === 'string' && payload.selector ? payload.selector : 'body';
+    if (!tabId || tabId <= 0) {
+      sendResponse({ success: false });
+      return false;
+    }
+    void (async () => {
+      try {
+        const stored = await chrome.storage.local.get(`violations_${tabId}`);
+        const existingList = ((stored[`violations_${tabId}`] as Result[]) ?? []).slice();
+        const existingRule = existingList.find((v) => v.id === 'focus-obscured-sticky');
+        if (existingRule) {
+          const alreadyHasSelector = existingRule.nodes?.some((n) =>
+            Array.isArray(n.target) ? n.target.includes(selector) : String(n.target) === selector
+          );
+          if (!alreadyHasSelector) {
+            existingRule.nodes.push({
+              target: [selector],
+              html: `<${selector}>`,
+              failureSummary:
+                'Fix any of the following:\n  Focused element is obscured by a sticky or fixed header/footer (WCAG 2.4.11). Add scroll-margin-top / scroll-margin-bottom.',
+              any: [],
+              all: [],
+              none: [],
+            } as unknown as (typeof existingRule.nodes)[0]);
+          }
+        } else {
+          existingList.push(
+            buildSyntheticViolation({
+              id: 'focus-obscured-sticky',
+              impact: 'serious',
+              wcagCriterion: 'wcag2411',
+              wcagLevel: 'wcag22aa',
+              description:
+                'When a user interface component receives keyboard focus, the component is not entirely hidden due to author-created sticky or fixed content',
+              help: 'Focused element must not be obscured by sticky or fixed elements',
+              helpUrl:
+                'https://www.w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum.html',
+              nodes: [
+                {
+                  selector,
+                  html: `<${selector}>`,
+                  fix: 'Add CSS scroll-margin-top or scroll-margin-bottom on focusable elements so sticky/fixed banners do not cover keyboard focus.',
+                },
+              ],
+            })
+          );
+        }
+        await persistTabScanSummary(tabId, existingList, {
+          tabUrl: sender.tab?.url || '',
+          writeViolationsKey: true,
+        });
+        sendResponse({ success: true });
+      } catch (err) {
+        sendResponse({ success: false, error: String(err) });
+      }
+    })();
+    return true;
+  }
+
   if (message.type === MessageType.TOGGLE_TAB_ORDER) {
     void handleTabOrderToggle(message as Message<ToggleTabOrderPayload>, sender)
       .then((response) => {
@@ -401,6 +640,11 @@ const processMessage = (
   if (message.type === MessageType.TOGGLE_CONTRAST_OVERLAY) {
     const payload = message.payload as { enabled?: boolean } | undefined;
     const enabled = payload?.enabled === true;
+    // Content scripts may only disable the overlay when closing via in-page toolbar
+    if (enabled && !isExtensionUiSender(sender)) {
+      sendResponse({ success: false, error: 'Forbidden message sender' });
+      return false;
+    }
     void chrome.storage.sync
       .set({ contrastOverlayEnabled: enabled })
       .then(() => {
@@ -417,7 +661,11 @@ const processMessage = (
       const activeTab = tabs[0];
       const tabId = activeTab?.id;
       const badgeScope = typeof tabId === 'number' && tabId > 0 ? { tabId } : {};
-      await chrome.action.setBadgeText({ text: '', ...badgeScope });
+      try {
+        await chrome.action.setBadgeText({ text: '', ...badgeScope });
+      } catch {
+        // Tab may have closed — safe to ignore
+      }
     });
     sendResponse({ success: true });
     return false;
@@ -426,8 +674,13 @@ const processMessage = (
   if (message.type === MessageType.REQUEST_LATEST_RESULTS) {
     void (async () => {
       try {
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-        const tabId = tab?.id;
+        let tabId: number | undefined;
+        if (isExtensionUiSender(sender)) {
+          const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          tabId = tab?.id;
+        } else {
+          tabId = sender.tab?.id;
+        }
         if (!tabId || tabId <= 0) {
           sendResponse({ violations: null, violationCount: null });
           return;
@@ -477,6 +730,24 @@ const processMessage = (
     return true;
   }
 
+  if (message.type === MessageType.RESOLVE_COMPONENTS) {
+    const payload = (message.payload ?? {}) as ResolveComponentsPayload;
+    const selectors = Array.isArray(payload.selectors)
+      ? payload.selectors.filter((s): s is string => typeof s === 'string')
+      : [];
+    const targetTabId = isExtensionUiSender(sender)
+      ? (payload.tabId ?? sender.tab?.id)
+      : sender.tab?.id;
+    if (!targetTabId || targetTabId <= 0 || selectors.length === 0) {
+      sendResponse({ components: {} });
+      return false;
+    }
+    void resolveComponentsForTab(targetTabId, selectors)
+      .then((components) => sendResponse({ components }))
+      .catch(() => sendResponse({ components: {} }));
+    return true;
+  }
+
   if (message.type === MessageType.POPUP_OPENED || message.type === MessageType.SIDEPANEL_OPENED) {
     sendResponse({ success: true });
     return false;
@@ -488,6 +759,7 @@ const processMessage = (
 };
 
 let intervalScanTabId: number | null = null;
+let subMinuteIntervalTimer: ReturnType<typeof setInterval> | null = null;
 
 const getIntervalScanTabId = async (): Promise<number | null> => {
   if (intervalScanTabId !== null) {
@@ -507,13 +779,21 @@ const startIntervalScan = async (seconds: number) => {
     if (activeTab?.id) {
       intervalScanTabId = activeTab.id;
       await chrome.storage.local.set({ intervalScanTabId: activeTab.id });
+      if (subMinuteIntervalTimer !== null) {
+        clearInterval(subMinuteIntervalTimer);
+        subMinuteIntervalTimer = null;
+      }
       if (chrome.alarms) {
         await chrome.alarms.clear('intervalScan');
-        chrome.alarms.create('intervalScan', { periodInMinutes: seconds / 60 });
+        // Chrome MV3 enforces a 0.5-minute (30s) minimum period on packed extensions
+        chrome.alarms.create('intervalScan', { periodInMinutes: Math.max(0.5, seconds / 60) });
       }
-      console.debug(
-        `[Service Worker] Started interval scan alarm on tab ${activeTab.id} every ${seconds} seconds`
-      );
+      if (seconds < 30) {
+        const targetId = activeTab.id;
+        subMinuteIntervalTimer = setInterval(() => {
+          chrome.tabs.sendMessage(targetId, { type: 'RUN_SCAN' }).catch(() => {});
+        }, seconds * 1000);
+      }
     }
   } catch (error) {
     console.error('[Service Worker] Failed to start interval scan:', error);
@@ -522,11 +802,14 @@ const startIntervalScan = async (seconds: number) => {
 
 const stopIntervalScan = async () => {
   intervalScanTabId = null;
+  if (subMinuteIntervalTimer !== null) {
+    clearInterval(subMinuteIntervalTimer);
+    subMinuteIntervalTimer = null;
+  }
   await chrome.storage.local.remove('intervalScanTabId');
   if (chrome.alarms) {
     await chrome.alarms.clear('intervalScan');
   }
-  console.debug('[Service Worker] Stopped interval scan alarm');
 };
 
 const stopIntervalScanAndSyncSettings = async () => {
@@ -548,14 +831,29 @@ const handleIntervalScanSettingsChange = async () => {
 };
 
 const setupListeners = (): void => {
-  console.debug('[Service Worker] Setting up message and tab listeners');
   if (chrome.runtime?.onInstalled) {
     chrome.runtime.onInstalled.addListener((details) => {
       if (details.reason === 'install') {
         // First install only — not update, not browser_update
         chrome.storage.local.set({ onboarding_complete: false });
       }
-      // Do NOT set the flag on 'update' — existing users skip onboarding
+      void sweepOrphanedTabStorage();
+      void recoverOrCleanupStaleCrawl();
+    });
+  }
+
+  if (chrome.runtime?.onStartup) {
+    chrome.runtime.onStartup.addListener(() => {
+      void sweepOrphanedTabStorage();
+      void recoverOrCleanupStaleCrawl();
+    });
+  }
+
+  if (chrome.runtime?.onConnect) {
+    chrome.runtime.onConnect.addListener((port) => {
+      if (port.name === 'a11y-crawl-keepalive') {
+        port.onDisconnect.addListener(() => {});
+      }
     });
   }
 
@@ -604,6 +902,8 @@ const setupListeners = (): void => {
           void chrome.storage.local.remove([
             `violationCount_${tabId}`,
             `violations_${tabId}`,
+            `needs_review_${tabId}`,
+            `scanSummary_${tabId}`,
             'a11y_severity_counts',
           ]);
         }
@@ -622,6 +922,7 @@ const setupListeners = (): void => {
       `violationCount_${tabId}`,
       `violations_${tabId}`,
       `needs_review_${tabId}`,
+      `scanSummary_${tabId}`,
     ]);
   });
 

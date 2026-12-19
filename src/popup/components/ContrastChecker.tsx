@@ -5,7 +5,7 @@ import {
   contrastRatio,
   wcagResults,
   type WcagResult,
-} from '../utils/colourMath';
+} from '../../shared/colourMath';
 import { isEyeDropperSupported, pickColour } from '../utils/eyedropper';
 
 const STORAGE_KEY = 'contrast-colours';

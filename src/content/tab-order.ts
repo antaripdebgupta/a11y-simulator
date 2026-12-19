@@ -1,3 +1,5 @@
+import { EXTENSION_ROOT_SELECTOR } from '../shared/constants';
+
 const OVERLAY_CONTAINER_ID = 'a11y-inspector-tab-overlay';
 const BADGE_CLASS = 'a11y-inspector-tab-badge';
 const BADGE_POSITIVE_TABINDEX_CLASS = 'a11y-inspector-tab-badge--positive-tabindex';
@@ -24,7 +26,11 @@ interface FocusableElement {
 }
 
 const isElementVisible = (element: HTMLElement): boolean => {
-  if (element.id === OVERLAY_CONTAINER_ID || element.closest(`#${OVERLAY_CONTAINER_ID}`)) {
+  if (
+    element.id === OVERLAY_CONTAINER_ID ||
+    element.closest(`#${OVERLAY_CONTAINER_ID}`) ||
+    element.closest(EXTENSION_ROOT_SELECTOR)
+  ) {
     return false;
   }
 
@@ -151,6 +157,8 @@ const createOverlayContainer = (): HTMLDivElement => {
   const container = document.createElement('div');
   container.id = OVERLAY_CONTAINER_ID;
   container.setAttribute('aria-hidden', 'true');
+  container.setAttribute('data-a11y-simulator', 'true');
+  container.setAttribute('data-a11y-overlay', 'true');
 
   container.style.pointerEvents = 'none';
   container.style.position = 'absolute';

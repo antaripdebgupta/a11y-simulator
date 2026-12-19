@@ -32,6 +32,8 @@ export enum MessageType {
   CRAWL_ERROR_PAGE = 'CRAWL_ERROR_PAGE',
   LOG_ERROR = 'LOG_ERROR',
   EXTENSION_UPDATING = 'EXTENSION_UPDATING',
+  RESOLVE_COMPONENTS = 'RESOLVE_COMPONENTS',
+  FOCUS_OBSCURED_STICKY_DETECTED = 'FOCUS_OBSCURED_STICKY_DETECTED',
 }
 
 export interface ScanErrorPayload {
@@ -121,6 +123,11 @@ export interface EnrichedAxeNode {
   componentName?: string | null;
   componentFramework?: ComponentFramework | null;
   componentFile?: string | null;
+}
+
+export interface ResolveComponentsPayload {
+  selectors: string[];
+  tabId?: number;
 }
 
 export interface StartCrawlPayload {

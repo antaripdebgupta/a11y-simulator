@@ -41,7 +41,7 @@
   "side_panel": {
     "default_path": "sidepanel/index.html"
   },
-  "permissions": ["activeTab", "storage", "sidePanel", "scripting", "tabs", "alarms"],
+  "permissions": ["storage", "sidePanel", "scripting", "tabs", "alarms"],
   "host_permissions": ["http://*/*", "https://*/*", "file://*/*"],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'"

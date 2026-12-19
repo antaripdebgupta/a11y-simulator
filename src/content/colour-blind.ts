@@ -66,6 +66,7 @@ const createSvgContainer = (): SVGSVGElement => {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('id', SVG_CONTAINER_ID);
   svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('data-a11y-simulator', 'true');
   svg.setAttribute('style', 'position:absolute; width:0; height:0; overflow:hidden;');
 
   const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
@@ -87,6 +88,7 @@ const createSvgContainer = (): SVGSVGElement => {
 const createStyleElement = (mode: Exclude<ColourBlindMode, 'none'>): HTMLStyleElement => {
   const style = document.createElement('style');
   style.id = STYLE_ELEMENT_ID;
+  style.setAttribute('data-a11y-simulator', 'true');
   style.textContent = `html { filter: url(#a11y-${mode}) !important; }`;
   return style;
 };
@@ -96,6 +98,8 @@ const createIndicator = (mode: Exclude<ColourBlindMode, 'none'>): HTMLDivElement
   indicator.id = INDICATOR_ID;
   indicator.className = 'a11y-colour-blind-indicator';
   indicator.setAttribute('aria-hidden', 'true');
+  indicator.setAttribute('data-a11y-simulator', 'true');
+  indicator.setAttribute('data-a11y-overlay', 'true');
   indicator.textContent = MODE_LABELS[mode];
   return indicator;
 };
@@ -132,6 +136,7 @@ export const applyColourBlindFilter = (mode: ColourBlindMode): void => {
 
     const style = document.createElement('style');
     style.id = FIREFOX_CSS_STYLE_ID;
+    style.setAttribute('data-a11y-simulator', 'true');
     style.textContent = `html { filter: ${cssFilter} !important; }`;
     document.head.appendChild(style);
 

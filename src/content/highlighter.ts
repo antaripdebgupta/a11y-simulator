@@ -64,6 +64,11 @@ const injectStyles = (): void => {
     .a11y-highlight-pulse {
       animation: a11y-pulse 0.6s ease-in-out 3 !important;
     }
+    @media (prefers-reduced-motion: reduce) {
+      .a11y-highlight-pulse {
+        animation: none !important;
+      }
+    }
   `.trim();
   const target = document.head || document.documentElement;
   target.appendChild(style);
@@ -127,7 +132,10 @@ const highlightElements = (elements: HTMLElement[]): void => {
   // Call scrollIntoView AFTER positioning the overlay — not before
   const firstElement = elements[0];
   if (firstElement) {
-    firstElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const reduceMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    firstElement.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
   }
 
   pulseTimeout = setTimeout(() => {

@@ -32,15 +32,23 @@ if (fs.existsSync(wrongManifest)) fs.unlinkSync(wrongManifest);
 // 3. Move dist → dist-{target}
 if (fs.existsSync(targetDir)) fs.rmSync(targetDir, { recursive: true });
 fs.renameSync(distDir, targetDir);
+
+// Remove non-runtime developer README from packaged icons directory
+const iconsReadme = path.join(targetDir, 'icons', 'README.md');
+if (fs.existsSync(iconsReadme)) fs.unlinkSync(iconsReadme);
 console.log(`✓ Output → dist-${target}/`);
 
-// 4. Create zip
+// 4. Create clean zip (delete any existing archive first so old hashed chunks never accumulate)
 const packageJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'));
 const version = packageJson.version;
 const zipName = `a11y-simulator-${target}-v${version}.zip`;
+const zipPath = path.resolve(__dirname, '..', zipName);
+if (fs.existsSync(zipPath)) {
+  fs.unlinkSync(zipPath);
+}
 
-execSync(`cd dist-${target} && zip -r ../${zipName} .`, {
-  cwd: path.resolve(__dirname, '..'),
+execSync(`zip -r ../${zipName} .`, {
+  cwd: targetDir,
   stdio: 'inherit',
 });
 console.log(`✓ Created ${zipName}`);

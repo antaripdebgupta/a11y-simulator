@@ -96,9 +96,6 @@ test.describe('WCAG Scanning & Settings', () => {
     openFixturePage,
     scanWaiter,
   }) => {
-    // Reproducible product bug: src/content/axe-runner.ts:1848-1862 appends custom rules
-    // (link-text-generic [serious], skip-link-functional [moderate]) without applying meetsThreshold(v.impact, minSeverity).
-    test.fail();
     await storage.setSync({ minSeverity: 'critical', autoScan: false });
     const { tabId, url } = await openFixturePage('/broken.html');
     await triggerScanOnTab(extensionContext, tabId);

@@ -20,7 +20,7 @@ import {
   type ViolationCountPayload,
   type ScanErrorPayload,
 } from '../shared/messages';
-import { sendToActiveTab } from '../shared/messaging';
+import { getActiveWebTab, sendToActiveTab } from '../shared/messaging';
 import { splitViolations } from '../shared/wcag-criteria';
 import { CHECKLIST_ITEMS } from '../shared/checklist-items';
 import { normaliseChecklistUrl, type ScanHistoryEntry } from '../shared/storage';
@@ -154,7 +154,7 @@ export const SidePanel: React.FC = () => {
 
   const loadHistory = useCallback(async () => {
     try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const tab = await getActiveWebTab();
       const currentUrl = normaliseHistoryUrl(tab?.url ?? '');
 
       const stored = await chrome.storage.local.get('scanHistory');
@@ -204,7 +204,7 @@ export const SidePanel: React.FC = () => {
   useEffect(() => {
     const computeCount = async () => {
       try {
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        const tab = await getActiveWebTab();
         const url = tab?.url ?? '';
         const normUrl = normaliseChecklistUrl(url);
         const stored = await chrome.storage.local.get('checklistState');
@@ -254,9 +254,8 @@ export const SidePanel: React.FC = () => {
   // Track the active tab: initial load, tab switches, and navigations (M7)
   useEffect(() => {
     const refresh = () => {
-      chrome.tabs
-        .query({ active: true, currentWindow: true })
-        .then(([tab]) => {
+      getActiveWebTab()
+        .then((tab) => {
           if (tab?.url) setPageUrl(tab.url);
         })
         .catch(console.error);
@@ -288,10 +287,6 @@ export const SidePanel: React.FC = () => {
       setNeedsReview(response?.needsReview ?? []);
       setLiveCount(null);
       setScanTime(new Date());
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (tab?.url) {
-        setPageUrl(tab.url);
-      }
     } catch (err) {
       console.error('[SidePanel] Scan failed:', err);
       setScanError(err instanceof Error ? err.message : String(err));
@@ -314,12 +309,9 @@ export const SidePanel: React.FC = () => {
         // null = never scanned; [] = scanned and clean (a valid cache hit)
         if (Array.isArray(response?.violations)) {
           setViolations(response.violations as Result[]);
-          if (response.needsReview && Array.isArray(response.needsReview)) {
-            setNeedsReview(response.needsReview as Result[]);
-          }
           setScanTime(new Date());
           setIsScanning(false);
-          const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          const tab = await getActiveWebTab();
           if (isMounted && tab?.url) {
             setPageUrl(tab.url);
           }
@@ -333,7 +325,6 @@ export const SidePanel: React.FC = () => {
       if (isUnscannableUrl(pageUrl)) {
         // Don't keep showing the previous tab's results
         setViolations([]);
-        setNeedsReview([]);
         return;
       }
       void runScanRef.current();
@@ -370,9 +361,8 @@ export const SidePanel: React.FC = () => {
       areaName: string
     ) => {
       if (areaName === 'local') {
-        chrome.tabs
-          .query({ active: true, currentWindow: true })
-          .then(([tab]) => {
+        getActiveWebTab()
+          .then((tab) => {
             const tabId = tab?.id;
             if (typeof tabId === 'number' && tabId > 0) {
               const key = `violations_${tabId}`;
@@ -383,7 +373,7 @@ export const SidePanel: React.FC = () => {
                 setIsScanning(false);
               }
               if (changes[nrKey] && Array.isArray(changes[nrKey].newValue)) {
-                setNeedsReview(changes[nrKey].newValue as Result[]);
+                setLiveCount(null);
               }
             }
           })

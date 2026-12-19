@@ -1,4 +1,5 @@
 import type { AriaTreeNode } from '../shared/messages';
+import { EXTENSION_ROOT_SELECTOR } from '../shared/constants';
 import { getRole, getAccessibleName } from './aria-utils';
 
 const MAX_DEPTH = 6;
@@ -59,6 +60,7 @@ const buildNode = (
 ): AriaTreeNode | null => {
   if (nodeCount >= MAX_NODES || depth > MAX_DEPTH) return null;
   if (SKIP_TAGS.has(element.tagName)) return null;
+  if (element !== document.body && element.closest(EXTENSION_ROOT_SELECTOR)) return null;
 
   nodeCount++;
 

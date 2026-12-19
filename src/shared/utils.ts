@@ -108,3 +108,30 @@ export function normaliseHistoryUrl(url: string): string {
     return url;
   }
 }
+
+/**
+ * Validates that a URL uses an explicit http: or https: scheme before rendering
+ * into <a href> attributes in extension UI or exported standalone HTML reports.
+ */
+export function safeHttpUrl(
+  rawUrl: string | undefined | null,
+  fallback = 'https://dequeuniversity.com/rules/axe/4.11'
+): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return fallback;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * Neutralizes CSV / spreadsheet formula injection (CWE-1236) by prefixing cells
+ * that start with formula triggers (=, +, -, @, tab, CR) before double-quoting.
+ */
+export function sanitizeCsvCell(value: unknown): string {
+  const str = String(value ?? '');
+  const neutralized = /^(?:[\t\r]|[\s]*[=+\-@])/.test(str) ? `'${str}` : str;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}

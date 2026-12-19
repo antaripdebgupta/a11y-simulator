@@ -264,4 +264,151 @@ test.describe('Regression Suite @regression', () => {
     expect(result.violationCount).toBeGreaterThan(0);
     expect(result.violations.length).toBeGreaterThan(0);
   });
+
+  test('SEC-01: webpage window.postMessage cannot hijack keyboard mode or mutate sync storage @regression', async ({
+    openFixturePage,
+    storage,
+  }) => {
+    const { page } = await openFixturePage('/form.html');
+
+    const hijacked = await page.evaluate(async () => {
+      let receivedBridgeReply = false;
+      const onMsg = (e: MessageEvent) => {
+        if (e.data && typeof e.data === 'object' && e.data.__a11ySimulator === true) {
+          if (e.data.success !== undefined) {
+            receivedBridgeReply = true;
+          }
+        }
+      };
+      window.addEventListener('message', onMsg);
+      window.postMessage({ __a11ySimulator: true, feature: 'keyboardMode', action: 'enable' }, '*');
+      window.postMessage(
+        { __a11ySimulator: true, feature: 'colourBlind', action: 'set', mode: 'achromatopsia' },
+        '*'
+      );
+      await new Promise((r) => setTimeout(r, 250));
+      window.removeEventListener('message', onMsg);
+      return receivedBridgeReply;
+    });
+
+    expect(hijacked).toBe(false);
+    const syncState = await storage.getSync<Record<string, unknown>>([
+      'keyboardOnlyEnabled',
+      'colourBlindMode',
+    ]);
+    expect(syncState.keyboardOnlyEnabled).not.toBe(true);
+    expect(syncState.colourBlindMode).not.toBe('achromatopsia');
+
+    // Mouse clicks on the page must still work normally
+    await page.locator('#submit-btn').click();
+    await expect(page.locator('#form-status')).toContainText('Submitted 1 time');
+  });
+
+  test('BUG-01: active extension overlays never self-contaminate clean page scan counts @regression', async ({
+    extensionContext,
+    openFixturePage,
+    scanWaiter,
+  }) => {
+    const { tabId, url } = await openFixturePage('/clean.html');
+    await scanWaiter.waitForTabScan(tabId, url);
+
+    await sendMessageToTab(extensionContext, tabId, {
+      type: MessageType.TOGGLE_TAB_ORDER,
+      payload: { enabled: true },
+    });
+    await sendMessageToTab(extensionContext, tabId, {
+      type: MessageType.TOGGLE_CONTRAST_OVERLAY,
+      payload: { enabled: true },
+    });
+    await sendMessageToTab(extensionContext, tabId, {
+      type: MessageType.SET_COLOUR_BLIND_MODE,
+      payload: { mode: 'deuteranopia' },
+    });
+    await sendMessageToTab(extensionContext, tabId, {
+      type: MessageType.TOGGLE_KEYBOARD_ONLY,
+      payload: { enabled: true },
+    });
+
+    const rescan = await triggerScanOnTab(extensionContext, tabId);
+    expect(rescan.violations).toHaveLength(0);
+  });
+
+  test('ARCH-01: MAIN-world React fiber on DOM elements is detected across isolated world @regression', async ({
+    extensionContext,
+    openFixturePage,
+    openSidePanel,
+    scanWaiter,
+  }) => {
+    const { page, tabId, url } = await openFixturePage('/broken.html');
+    await scanWaiter.waitForTabScan(tabId, url);
+
+    // Attach a MAIN-world React Fiber expando onto a violating element
+    await page.evaluate(() => {
+      function CheckoutHeroCard() {
+        return null;
+      }
+      const img = document.querySelector('img');
+      if (img) {
+        (img as unknown as Record<string, unknown>)['__reactFiber$e2etest'] = {
+          type: CheckoutHeroCard,
+          return: null,
+        };
+      }
+    });
+
+    await triggerScanOnTab(extensionContext, tabId);
+    await scanWaiter.waitForTabScan(tabId, url);
+
+    const { sidePanel } = await openSidePanel();
+    await sidePanel.setGroupMode('By Component');
+    await expect(sidePanel.page.getByText('CheckoutHeroCard')).toBeVisible();
+  });
+
+  test('A11Y-01/03: real-browser axe self-audit (with color-contrast enabled) passes on Popup & SidePanel @regression', async ({
+    extensionContext,
+    openFixturePage,
+    openPopup,
+    openSidePanel,
+    scanWaiter,
+    storage,
+  }) => {
+    const { tabId, url } = await openFixturePage('/broken.html');
+    await activateTab(extensionContext, tabId);
+    await scanWaiter.waitForTabScan(tabId, url);
+
+    // 1. Check Onboarding dot target sizes >= 24x24px
+    await storage.setLocal({ onboarding_complete: false });
+    const onboardingPopup = await openPopup();
+    const dotBox = await onboardingPopup.page.locator('.onboarding-dot').first().boundingBox();
+    expect(dotBox?.width).toBeGreaterThanOrEqual(24);
+    expect(dotBox?.height).toBeGreaterThanOrEqual(24);
+    await onboardingPopup.page.close();
+    await storage.setLocal({ onboarding_complete: true });
+
+    // 2. Audit Popup with real Chromium axe-core (color-contrast enabled)
+    const popup = await openPopup();
+    await popup.page.addScriptTag({ url: new URL('/assets/axe.min.js', popup.page.url()).href });
+    const popupContrastViolations = await popup.page.evaluate(async () => {
+      const res = await (window as any).axe.run(document, {
+        runOnly: { type: 'rule', values: ['color-contrast', 'nested-interactive', 'button-name'] },
+      });
+      return res.violations.map((v: any) => ({ id: v.id, nodes: v.nodes.length }));
+    });
+    expect(popupContrastViolations).toEqual([]);
+
+    // 3. Audit SidePanel ARIA Tree tab with real Chromium axe-core (color-contrast & nested-interactive enabled)
+    const { sidePanel } = await openSidePanel();
+    await sidePanel.selectTab('ARIA Tree');
+    await expect(sidePanel.page.locator('[role="treeitem"]').first()).toBeVisible();
+    await sidePanel.page.addScriptTag({
+      url: new URL('/assets/axe.min.js', sidePanel.page.url()).href,
+    });
+    const sidePanelViolations = await sidePanel.page.evaluate(async () => {
+      const res = await (window as any).axe.run(document, {
+        runOnly: { type: 'rule', values: ['color-contrast', 'nested-interactive', 'aria-roles'] },
+      });
+      return res.violations.map((v: any) => ({ id: v.id, nodes: v.nodes.length }));
+    });
+    expect(sidePanelViolations).toEqual([]);
+  });
 });

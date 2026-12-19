@@ -2,7 +2,7 @@ import { requestAxeScanForCurrentTab } from './axe-runner';
 import { renderTabOrder, clearTabOrder } from './tab-order';
 import { initScreenReader, destroyScreenReader, isScreenReaderActive } from './screen-reader';
 import { applyColourBlindFilter, type ColourBlindMode } from './colour-blind';
-import { enableKeyboardOnly, disableKeyboardOnly, isKeyboardOnlyActive } from './keyboard-mode';
+import { enableKeyboardOnly, disableKeyboardOnly } from './keyboard-mode';
 import { enableFocusIndicators, disableFocusIndicators } from './focus-indicators';
 import { ReadingOrderOverlay, isReadingOrderActive } from './reading-order';
 import { toggleContrastOverlay } from './contrast-overlay';
@@ -14,6 +14,7 @@ import {
   type ViolationCountPayload,
   type RequestAxeScanPayload,
   type RequestAriaTreePayload,
+  type ToggleAxePayload,
   type ToggleTabOrderPayload,
   type ToggleScreenReaderPayload,
   type SetColourBlindModePayload,
@@ -24,91 +25,6 @@ import {
 } from '../shared/messages';
 import { getFromStorage, setInStorage } from '../shared/storage';
 import { isOrphanedError } from '../shared/utils';
-import './styles/colour-blind.css';
-import './styles/keyboard-mode.css';
-import './styles/focus-indicators.css';
-import './styles/reading-order.css';
-import './styles/contrast-overlay.css';
-
-type TabOrderBridgeAction = 'enable' | 'disable' | 'status' | 'verify';
-
-interface TabOrderBridgeRequest {
-  __a11ySimulator: true;
-  feature: 'tabOrder';
-  action: TabOrderBridgeAction;
-  requestId?: string;
-}
-
-interface TabOrderBridgeResponse {
-  __a11ySimulator: true;
-  feature: 'tabOrder';
-  requestId?: string;
-  success: boolean;
-  error?: string;
-  active?: boolean;
-  badges?: number;
-  highlights?: number;
-  mismatches?: number;
-  results?: Array<{ name: string; pass: boolean; detail?: string }>;
-}
-
-type ScreenReaderBridgeAction = 'enable' | 'disable' | 'status' | 'test';
-
-interface ScreenReaderBridgeRequest {
-  __a11ySimulator: true;
-  feature: 'screenReader';
-  action: ScreenReaderBridgeAction;
-  requestId?: string;
-}
-
-interface ScreenReaderBridgeResponse {
-  __a11ySimulator: true;
-  feature: 'screenReader';
-  requestId?: string;
-  success: boolean;
-  error?: string;
-  active?: boolean;
-  message?: string;
-}
-
-type ColourBlindBridgeAction = 'set' | 'get' | 'clear';
-
-interface ColourBlindBridgeRequest {
-  __a11ySimulator: true;
-  feature: 'colourBlind';
-  action: ColourBlindBridgeAction;
-  mode?: ColourBlindMode;
-  requestId?: string;
-}
-
-interface ColourBlindBridgeResponse {
-  __a11ySimulator: true;
-  feature: 'colourBlind';
-  requestId?: string;
-  success: boolean;
-  error?: string;
-  mode?: ColourBlindMode;
-  message?: string;
-}
-
-type KeyboardModeBridgeAction = 'enable' | 'disable' | 'status';
-
-interface KeyboardModeBridgeRequest {
-  __a11ySimulator: true;
-  feature: 'keyboardMode';
-  action: KeyboardModeBridgeAction;
-  requestId?: string;
-}
-
-interface KeyboardModeBridgeResponse {
-  __a11ySimulator: true;
-  feature: 'keyboardMode';
-  requestId?: string;
-  success: boolean;
-  error?: string;
-  active?: boolean;
-  message?: string;
-}
 
 const RESCAN_DEBOUNCE_MS = 500;
 const MIN_RESCAN_GAP_MS = 4000;
@@ -351,6 +267,63 @@ const runAndReportScan = async (): Promise<void> => {
   }
 };
 
+const SCROLL_QUIET_WINDOW_MS = 800;
+let _lastUserScrollAt = 0;
+
+const setupScrollQuietTracking = (): void => {
+  window.addEventListener(
+    'scroll',
+    () => {
+      _lastUserScrollAt = Date.now();
+    },
+    { capture: true, passive: true }
+  );
+};
+
+const runAutoRescanWhenIdle = (): void => {
+  if (suppressRescan) {
+    rescanTimeout = undefined;
+    return;
+  }
+  if (_mediaPlaying || !_scanEnabled) return;
+  const elapsedSinceScroll = Date.now() - _lastUserScrollAt;
+  if (_lastUserScrollAt > 0 && elapsedSinceScroll < SCROLL_QUIET_WINDOW_MS) {
+    rescanTimeout = setTimeout(
+      runAutoRescanWhenIdle,
+      SCROLL_QUIET_WINDOW_MS - elapsedSinceScroll + 50
+    );
+    return;
+  }
+
+  const execute = () => {
+    if (suppressRescan || _mediaPlaying || !_scanEnabled) return;
+    if (_lastUserScrollAt > 0 && Date.now() - _lastUserScrollAt < SCROLL_QUIET_WINDOW_MS) {
+      rescanTimeout = setTimeout(runAutoRescanWhenIdle, SCROLL_QUIET_WINDOW_MS);
+      return;
+    }
+    try {
+      const res = chrome.runtime.sendMessage({ type: MessageType.AUTO_RESCAN_STARTED });
+      if (res && typeof res.catch === 'function') res.catch(() => {});
+    } catch {
+      /* ignore */
+    }
+    void runAndReportScan().finally(() => {
+      try {
+        const res = chrome.runtime.sendMessage({ type: MessageType.AUTO_RESCAN_COMPLETE });
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch {
+        /* ignore */
+      }
+    });
+  };
+
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(() => execute(), { timeout: 2500 });
+  } else {
+    execute();
+  }
+};
+
 const scheduleRescan = (): void => {
   if (!_scanEnabled || _mediaPlaying) {
     return;
@@ -360,21 +333,22 @@ const scheduleRescan = (): void => {
     clearTimeout(rescanTimeout);
   }
 
-  rescanTimeout = setTimeout(() => {
-    if (_mediaPlaying) return; // Re-check after debounce
-    console.debug('[Content Script] Debounce timer fired, running scan');
-    void runAndReportScan();
-  }, nextRescanDelay());
+  rescanTimeout = setTimeout(runAutoRescanWhenIdle, nextRescanDelay());
 };
 
 // All extension-injected elements use this prefix on their id attribute
 const EXTENSION_ELEMENT_PREFIXES = [
-  'a11y-inspector-', // tab order, colour blind
+  'a11y-inspector-', // tab order, colour blind, skip link
+  'a11y-contrast-', // contrast overlay root, card, toolbar, boxes
+  'a11y-container-', // contrast overlay container highlights
   'a11y-reading-order', // reading order overlay
-  'a11y-highlight-', // highlight overlay
-  'a11y-focus-', // focus indicators style element
-  'a11y-simulator-', // any future extension elements
+  'a11y-highlight', // highlight overlay & style
+  'a11y-focus-', // focus indicators style & trap banner
+  'a11y-simulator-', // generic extension elements
   'a11y-guide-', // keyboard guide panel
+  'a11y-sr-', // screen reader overlay/test container
+  'a11y-colour-blind-', // firefox colour blind style/indicator
+  'a11y-update-', // extension update toast
 ] as const;
 
 function isExtensionNode(node: Node): boolean {
@@ -418,6 +392,10 @@ let suppressTimeout: ReturnType<typeof setTimeout> | undefined;
 
 export function pauseRescan(durationMs = 500): void {
   suppressRescan = true;
+  if (rescanTimeout) {
+    clearTimeout(rescanTimeout);
+    rescanTimeout = undefined;
+  }
   if (suppressTimeout) clearTimeout(suppressTimeout);
   suppressTimeout = setTimeout(() => {
     suppressRescan = false;
@@ -465,55 +443,8 @@ const shouldTriggerRescan = (mutations: MutationRecord[]): boolean => {
   return false;
 };
 
-let postLoadObserver: MutationObserver | null = null;
-let postLoadTimer: ReturnType<typeof setTimeout> | null = null;
-let postLoadDebounce: ReturnType<typeof setTimeout> | null = null;
-
-export const startPostLoadMutationObserver = (): void => {
-  if (!document.body) return;
-
-  if (postLoadObserver) {
-    postLoadObserver.disconnect();
-    postLoadObserver = null;
-  }
-
-  postLoadObserver = new MutationObserver((mutations) => {
-    if (shouldTriggerRescan(mutations)) {
-      if (postLoadDebounce) clearTimeout(postLoadDebounce);
-      postLoadDebounce = setTimeout(() => {
-        if (_mediaPlaying) return; // Don't rescan during playback
-        try {
-          const res = chrome.runtime.sendMessage({ type: MessageType.AUTO_RESCAN_STARTED });
-          if (res && typeof res.catch === 'function') res.catch(() => {});
-        } catch {
-          /* ignore */
-        }
-        void runAndReportScan().finally(() => {
-          try {
-            const res = chrome.runtime.sendMessage({ type: MessageType.AUTO_RESCAN_COMPLETE });
-            if (res && typeof res.catch === 'function') res.catch(() => {});
-          } catch {
-            /* ignore */
-          }
-        });
-      }, nextRescanDelay());
-    }
-  });
-
-  postLoadObserver.observe(document.body, {
-    childList: true,
-    subtree: true,
-  });
-
-  if (postLoadTimer) clearTimeout(postLoadTimer);
-  postLoadTimer = setTimeout(() => {
-    if (postLoadObserver) {
-      postLoadObserver.disconnect();
-      postLoadObserver = null;
-      console.debug('[Content Script] 10s post-load MutationObserver stopped');
-    }
-  }, 10000);
-};
+// Consolidated into the single scroll-aware setupMutationObserver to avoid duplicate post-load scans
+export const startPostLoadMutationObserver = (): void => {};
 
 const setupMutationObserver = (): void => {
   if (!document.body) {
@@ -557,6 +488,20 @@ const handleMessage = (
 
   if (message.type === MessageType.RESET_ALL_FEATURES) {
     teardownAllFeatures();
+    sendResponse({ success: true });
+    return;
+  }
+
+  if (message.type === MessageType.TOGGLE_AXE) {
+    const payload = (message.payload ?? {}) as ToggleAxePayload;
+    _scanEnabled = Boolean(payload.enabled);
+    void setInStorage('axeEnabled', _scanEnabled, 'sync');
+    if (_scanEnabled) {
+      void runAndReportScan();
+    } else if (rescanTimeout) {
+      clearTimeout(rescanTimeout);
+      rescanTimeout = undefined;
+    }
     sendResponse({ success: true });
     return;
   }
@@ -622,7 +567,7 @@ const handleMessage = (
 
   if (message.type === MessageType.TOGGLE_FOCUS_INDICATORS) {
     const payload = message.payload as ToggleFocusIndicatorsPayload;
-    pauseRescan(600);
+    pauseRescan(5000);
 
     if (payload.enabled) {
       enableFocusIndicators();
@@ -680,7 +625,9 @@ const handleMessage = (
     _scanEnabled = true; // Enable scanning on explicit request
     const payload = message.payload as RequestAxeScanPayload | undefined;
     onReady(() => {
+      const gen = ++_scanGeneration;
       void requestAxeScanForCurrentTab(payload?.tabId).then((violations) => {
+        sendViolationCount(violations.length, gen);
         sendResponse({ violations });
       });
     });
@@ -729,393 +676,41 @@ const setupMessageListener = (): void => {
   if (messageListenerRegistered) return;
   messageListenerRegistered = true;
   chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) => {
+    if (chrome.runtime?.id && sender?.id && sender.id !== chrome.runtime.id) {
+      return false;
+    }
     return handleMessage(message, sender, sendResponse) === true;
   });
-};
 
-const getTabOrderDomStats = (): {
-  active: boolean;
-  badges: number;
-  highlights: number;
-  mismatches: number;
-} => {
-  const overlay = document.getElementById('a11y-inspector-tab-overlay');
-  return {
-    active: Boolean(overlay),
-    badges: document.querySelectorAll('.a11y-inspector-tab-badge').length,
-    highlights: document.querySelectorAll('.a11y-inspector-tab-highlight').length,
-    mismatches: document.querySelectorAll('[data-a11y-order-mismatch="true"]').length,
-  };
-};
-
-const setupTabOrderPostMessageBridge = (): void => {
-  // Allows testing from the page's DevTools console on *any normal webpage*
-  // without relying on chrome.runtime or inline script injection (CSP-safe).
   window.addEventListener('message', (event: MessageEvent) => {
-    if (event.source !== window) {
+    const data = event.data as {
+      __a11ySimulator?: boolean;
+      feature?: string;
+      action?: string;
+    } | null;
+    if (!data?.__a11ySimulator || data.feature !== 'screenReader' || data.action !== 'status') {
       return;
     }
 
-    const data = event.data as unknown;
-    if (!data || typeof data !== 'object') {
-      return;
-    }
-
-    const maybeRequest = data as Partial<TabOrderBridgeRequest>;
-    if (maybeRequest.__a11ySimulator !== true || maybeRequest.feature !== 'tabOrder') {
-      return;
-    }
-
-    const response: TabOrderBridgeResponse = {
-      __a11ySimulator: true,
-      feature: 'tabOrder',
-      ...(typeof maybeRequest.requestId === 'string' ? { requestId: maybeRequest.requestId } : {}),
-      success: true,
-    };
-
-    try {
-      switch (maybeRequest.action) {
-        case 'enable':
-          renderTabOrder();
-          break;
-        case 'disable':
-          clearTabOrder();
-          break;
-        case 'status':
-          // no-op
-          break;
-        case 'verify': {
-          // Render -> validate key invariants -> clear
-          clearTabOrder();
-          renderTabOrder();
-
-          const afterRender = getTabOrderDomStats();
-          const badges = Array.from(document.querySelectorAll('.a11y-inspector-tab-badge'));
-          const positiveBadges = document.querySelectorAll(
-            '.a11y-inspector-tab-badge--positive-tabindex'
-          );
-
-          const results: TabOrderBridgeResponse['results'] = [];
-
-          results.push({
-            name: 'overlay exists',
-            pass: document.getElementById('a11y-inspector-tab-overlay') !== null,
-          });
-
-          results.push({
-            name: 'badges match highlights',
-            pass: afterRender.badges > 0 && afterRender.badges === afterRender.highlights,
-            detail: `badges=${afterRender.badges}, highlights=${afterRender.highlights}`,
-          });
-
-          const sequential = badges.every((badge, i) => {
-            const text = (badge.textContent ?? '').replace('!', '');
-            return parseInt(text, 10) === i + 1;
-          });
-          results.push({ name: 'badge numbering sequential', pass: sequential });
-
-          // If there are amber badges, they should all have ! suffix
-          const amberSuffixOk = Array.from(positiveBadges).every((b) =>
-            (b.textContent ?? '').endsWith('!')
-          );
-          results.push({
-            name: 'positive tabindex badges have !',
-            pass: positiveBadges.length === 0 ? true : amberSuffixOk,
-            detail: `positiveBadges=${positiveBadges.length}`,
-          });
-
-          // Clear and validate cleanup
-          clearTabOrder();
-          const afterClear = getTabOrderDomStats();
-          results.push({
-            name: 'clear removes overlay',
-            pass: document.getElementById('a11y-inspector-tab-overlay') === null,
-          });
-          results.push({
-            name: 'clear removes highlight classes',
-            pass: afterClear.highlights === 0,
-            detail: `highlights=${afterClear.highlights}`,
-          });
-          results.push({
-            name: 'clear removes mismatch attrs',
-            pass: document.querySelectorAll('[data-a11y-order-mismatch]').length === 0,
-          });
-
-          response.results = results;
-
-          // Restore rendered state after verification for convenience
-          renderTabOrder();
-          break;
-        }
-        default:
-          response.success = false;
-          response.error = 'Unsupported action';
-      }
-
-      Object.assign(response, getTabOrderDomStats());
-    } catch (error) {
-      response.success = false;
-      response.error = error instanceof Error ? error.message : String(error);
-    }
-
-    window.postMessage(response, '*');
-  });
-};
-
-const setupScreenReaderPostMessageBridge = (): void => {
-  // Allows testing from the page's DevTools console on *any normal webpage*
-  // without relying on chrome.runtime or inline script injection (CSP-safe).
-  window.addEventListener('message', (event: MessageEvent) => {
-    if (event.source !== window) {
-      return;
-    }
-
-    const data = event.data as unknown;
-    if (!data || typeof data !== 'object') {
-      return;
-    }
-
-    const maybeRequest = data as Partial<ScreenReaderBridgeRequest>;
-    if (maybeRequest.__a11ySimulator !== true || maybeRequest.feature !== 'screenReader') {
-      return;
-    }
-
-    const response: ScreenReaderBridgeResponse = {
-      __a11ySimulator: true,
-      feature: 'screenReader',
-      ...(typeof maybeRequest.requestId === 'string' ? { requestId: maybeRequest.requestId } : {}),
-      success: true,
-      active: false,
-    };
-
-    try {
-      switch (maybeRequest.action) {
-        case 'enable':
-          initScreenReader();
-          response.active = true;
-          response.message = 'Screen reader enabled. Press Tab to navigate and hear announcements.';
-          break;
-        case 'disable':
-          destroyScreenReader();
-          response.active = false;
-          response.message = 'Screen reader disabled.';
-          break;
-        case 'status':
-          // Check if screen reader is active by checking for the listener
-          response.active = isScreenReaderActive();
-          response.message = response.active
-            ? 'Screen reader is enabled'
-            : 'Screen reader is disabled';
-          break;
-        case 'test': {
-          // Create test elements and focus them to verify announcements
-          const testContainer = document.createElement('div');
-          testContainer.id = 'a11y-sr-test';
-          testContainer.style.cssText =
-            'position:fixed;top:10px;right:10px;z-index:999999;opacity:0;pointer-events:none';
-
-          // Test 1: Button with aria-label
-          const btn = document.createElement('button');
-          btn.setAttribute('aria-label', 'Test button');
-          testContainer.appendChild(btn);
-
-          // Test 2: Required checkbox
-          const cb = document.createElement('input');
-          cb.type = 'checkbox';
-          cb.setAttribute('aria-label', 'Accept terms');
-          cb.required = true;
-          testContainer.appendChild(cb);
-
-          // Test 3: Heading
-          const h2 = document.createElement('h2');
-          h2.textContent = 'Test heading';
-          h2.tabIndex = -1;
-          testContainer.appendChild(h2);
-
-          document.body.appendChild(testContainer);
-
-          // Focus elements in sequence
-          setTimeout(() => btn.focus(), 100);
-          setTimeout(() => cb.focus(), 1500);
-          setTimeout(() => h2.focus(), 3000);
-          setTimeout(() => {
-            testContainer.remove();
-          }, 5000);
-
-          response.active = true;
-          response.message =
-            'Test started. You should hear 3 announcements over 5 seconds. Check DevTools console for [Screen Reader] logs.';
-          break;
-        }
-        default:
-          response.success = false;
-          response.error = 'Unsupported action';
-      }
-    } catch (error) {
-      response.success = false;
-      response.error = error instanceof Error ? error.message : String(error);
-    }
-
-    window.postMessage(response, '*');
-  });
-};
-
-const setupColourBlindPostMessageBridge = (): void => {
-  window.addEventListener('message', (event: MessageEvent) => {
-    if (event.source !== window) {
-      return;
-    }
-
-    const data = event.data as unknown;
-    if (!data || typeof data !== 'object') {
-      return;
-    }
-
-    const maybeRequest = data as Partial<ColourBlindBridgeRequest>;
-    if (maybeRequest.__a11ySimulator !== true || maybeRequest.feature !== 'colourBlind') {
-      return;
-    }
-
-    const response: ColourBlindBridgeResponse = {
-      __a11ySimulator: true,
-      feature: 'colourBlind',
-      ...(typeof maybeRequest.requestId === 'string' ? { requestId: maybeRequest.requestId } : {}),
-      success: true,
-    };
-
-    try {
-      switch (maybeRequest.action) {
-        case 'set': {
-          const mode = maybeRequest.mode;
-          if (
-            !mode ||
-            !['none', 'deuteranopia', 'protanopia', 'tritanopia', 'achromatopsia'].includes(mode)
-          ) {
-            response.success = false;
-            response.error =
-              'Invalid mode. Use: none, deuteranopia, protanopia, tritanopia, or achromatopsia';
-            break;
-          }
-          applyColourBlindFilter(mode);
-          void setInStorage('colourBlindMode', mode, 'sync');
-          response.mode = mode;
-          response.message =
-            mode === 'none' ? 'Colour blind filter removed' : `Applied ${mode} filter`;
-          break;
-        }
-        case 'get': {
-          // Check for active filter
-          const svg = document.getElementById('a11y-inspector-svg-filters');
-          const indicator = document.getElementById('a11y-inspector-colour-blind-indicator');
-          const style = document.getElementById('a11y-inspector-colour-blind-style');
-
-          if (!svg || !style || !indicator) {
-            response.mode = 'none';
-            response.message = 'No colour blind filter active';
-          } else {
-            const styleContent = style.textContent || '';
-            if (styleContent.includes('deuteranopia')) {
-              response.mode = 'deuteranopia';
-            } else if (styleContent.includes('protanopia')) {
-              response.mode = 'protanopia';
-            } else if (styleContent.includes('tritanopia')) {
-              response.mode = 'tritanopia';
-            } else if (styleContent.includes('achromatopsia')) {
-              response.mode = 'achromatopsia';
-            } else {
-              response.mode = 'none';
-            }
-            response.message = `Current mode: ${response.mode}`;
-          }
-          break;
-        }
-        case 'clear':
-          applyColourBlindFilter('none');
-          void setInStorage('colourBlindMode', 'none', 'sync');
-          response.mode = 'none';
-          response.message = 'Colour blind filter cleared';
-          break;
-        default:
-          response.success = false;
-          response.error = 'Unsupported action. Use: set, get, or clear';
-      }
-    } catch (error) {
-      response.success = false;
-      response.error = error instanceof Error ? error.message : String(error);
-    }
-
-    window.postMessage(response, '*');
-  });
-};
-
-const setupKeyboardModePostMessageBridge = (): void => {
-  window.addEventListener('message', (event: MessageEvent) => {
-    if (event.source !== window) {
-      return;
-    }
-
-    const data = event.data as unknown;
-    if (!data || typeof data !== 'object') {
-      return;
-    }
-
-    const maybeRequest = data as Partial<KeyboardModeBridgeRequest>;
-    if (maybeRequest.__a11ySimulator !== true || maybeRequest.feature !== 'keyboardMode') {
-      return;
-    }
-
-    const response: KeyboardModeBridgeResponse = {
-      __a11ySimulator: true,
-      feature: 'keyboardMode',
-      ...(typeof maybeRequest.requestId === 'string' ? { requestId: maybeRequest.requestId } : {}),
-      success: true,
-      active: isKeyboardOnlyActive(),
-    };
-
-    try {
-      switch (maybeRequest.action) {
-        case 'enable':
-          enableKeyboardOnly();
-          void setInStorage('keyboardOnlyEnabled', true, 'sync');
-          response.active = true;
-          response.message =
-            'Keyboard-only mode enabled. Mouse events are now blocked. Use Tab/Shift+Tab to navigate.';
-          break;
-        case 'disable':
-          disableKeyboardOnly();
-          void setInStorage('keyboardOnlyEnabled', false, 'sync');
-          response.active = false;
-          response.message = 'Keyboard-only mode disabled. Mouse events restored.';
-          break;
-        case 'status':
-          response.active = isKeyboardOnlyActive();
-          response.message = response.active
-            ? 'Keyboard-only mode is active'
-            : 'Keyboard-only mode is inactive';
-          break;
-        default:
-          response.success = false;
-          response.error = 'Unsupported action. Use: enable, disable, or status';
-      }
-    } catch (error) {
-      response.success = false;
-      response.error = error instanceof Error ? error.message : String(error);
-    }
-
-    window.postMessage(response, '*');
+    window.postMessage(
+      {
+        __a11ySimulator: true,
+        feature: 'screenReader',
+        action: 'status',
+        success: true,
+        active: isScreenReaderActive(),
+      },
+      '*'
+    );
   });
 };
 
 const readingOrderOverlay = new ReadingOrderOverlay();
 
 const init = (): void => {
-  console.debug('[Content Script] Initializing');
   setupMessageListener();
+  setupScrollQuietTracking();
   setupMutationObserver();
-  setupTabOrderPostMessageBridge();
-  setupScreenReaderPostMessageBridge();
-  setupColourBlindPostMessageBridge();
-  setupKeyboardModePostMessageBridge();
   initHighlighter();
   setupMediaPlaybackDetection();
 

@@ -66,7 +66,7 @@ export const SeverityBreakdown: React.FC = () => {
 
         // Custom inline styling overrides when count is 0 vs. populated
         const cellStyle = isZero
-          ? { color: '#9ca3af', backgroundColor: '#f3f4f6' }
+          ? { color: '#4b5563', backgroundColor: '#f3f4f6' }
           : { color: item.color, backgroundColor: item.bg };
 
         return (

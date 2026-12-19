@@ -7,6 +7,7 @@ import type {
 } from '../../shared/crawl';
 import { computeScore } from '../../shared/score';
 import { IS_FIREFOX } from '../../shared/platform';
+import { safeHttpUrl } from '../../shared/utils';
 import { triggerDownload } from './exportReport';
 
 // WCAG 2.1 criteria for VPAT — all Level A and AA
@@ -319,6 +320,74 @@ const WCAG_CRITERIA: Array<{
   },
 ];
 
+const WCAG_UNDERSTANDING_SLUGS: Record<string, string> = {
+  '1.1.1': 'non-text-content',
+  '1.2.1': 'audio-only-and-video-only-prerecorded',
+  '1.2.2': 'captions-prerecorded',
+  '1.2.3': 'audio-description-or-media-alternative-prerecorded',
+  '1.2.4': 'captions-live',
+  '1.2.5': 'audio-description-prerecorded',
+  '1.3.1': 'info-and-relationships',
+  '1.3.2': 'meaningful-sequence',
+  '1.3.3': 'sensory-characteristics',
+  '1.3.4': 'orientation',
+  '1.3.5': 'identify-input-purpose',
+  '1.4.1': 'use-of-color',
+  '1.4.2': 'audio-control',
+  '1.4.3': 'contrast-minimum',
+  '1.4.4': 'resize-text',
+  '1.4.5': 'images-of-text',
+  '1.4.6': 'contrast-enhanced',
+  '1.4.10': 'reflow',
+  '1.4.11': 'non-text-contrast',
+  '1.4.12': 'text-spacing',
+  '1.4.13': 'content-on-hover-or-focus',
+  '2.1.1': 'keyboard',
+  '2.1.2': 'no-keyboard-trap',
+  '2.1.4': 'character-key-shortcuts',
+  '2.2.1': 'timing-adjustable',
+  '2.2.2': 'pause-stop-hide',
+  '2.3.1': 'three-flashes-or-below-threshold',
+  '2.4.1': 'bypass-blocks',
+  '2.4.2': 'page-titled',
+  '2.4.3': 'focus-order',
+  '2.4.4': 'link-purpose-in-context',
+  '2.4.5': 'multiple-ways',
+  '2.4.6': 'headings-and-labels',
+  '2.4.7': 'focus-visible',
+  '2.4.11': 'focus-not-obscured-minimum',
+  '2.5.1': 'pointer-gestures',
+  '2.5.2': 'pointer-cancellation',
+  '2.5.3': 'label-in-name',
+  '2.5.4': 'motion-actuation',
+  '2.5.7': 'dragging-movements',
+  '2.5.8': 'target-size-minimum',
+  '3.1.1': 'language-of-page',
+  '3.1.2': 'language-of-parts',
+  '3.2.1': 'on-focus',
+  '3.2.2': 'on-input',
+  '3.2.3': 'consistent-navigation',
+  '3.2.4': 'consistent-identification',
+  '3.2.6': 'consistent-help',
+  '3.3.1': 'error-identification',
+  '3.3.2': 'labels-or-instructions',
+  '3.3.3': 'error-suggestion',
+  '3.3.4': 'error-prevention-legal-financial-data',
+  '3.3.7': 'redundant-entry',
+  '3.3.8': 'accessible-authentication-minimum',
+  '4.1.1': 'parsing',
+  '4.1.2': 'name-role-value',
+  '4.1.3': 'status-messages',
+};
+
+export function getWcagUnderstandingUrl(criterionId: string): string {
+  const slug = WCAG_UNDERSTANDING_SLUGS[criterionId.trim()];
+  if (!slug) {
+    return 'https://www.w3.org/WAI/WCAG22/Understanding/';
+  }
+  return `https://www.w3.org/WAI/WCAG22/Understanding/${slug}.html`;
+}
+
 // Map axe rule IDs to WCAG criterion IDs
 const RULE_TO_WCAG: Record<string, string> = {
   'image-alt': '1.1.1',
@@ -614,8 +683,8 @@ export function exportVpat(
         return `
           <tr class="criterion-row criterion-row--${statusCls}">
             <td class="font-mono" style="white-space: nowrap;">
-              <a href="https://www.w3.org/WAI/WCAG21/Understanding/${c.id.replace(/\./g, '-')}.html"
-                 target="_blank" rel="noopener" title="View WCAG 2.1 Understanding for criterion ${c.id}" style="color: var(--c-accent); font-weight: 600;">${c.id}${NEW_TAB_SUFFIX}</a>
+              <a href="${escHtml(getWcagUnderstandingUrl(c.id))}"
+                 target="_blank" rel="noopener" title="View WCAG Understanding for criterion ${c.id}" style="color: var(--c-accent); font-weight: 600;">${c.id}${NEW_TAB_SUFFIX}</a>
             </td>
             <td>
               <span class="level-pill level-pill--${c.level.toLowerCase()}">${c.level}</span>
@@ -724,9 +793,7 @@ export function exportVpat(
                   <td class="el-type">${escHtml(elementType)}</td>
                   <td><code class="element-code">${codeDisplay}</code></td>
                   <td>
-                    <a href="https://www.w3.org/WAI/WCAG21/Understanding/${escHtml(
-                      wcagCode.replace(/\./g, '-')
-                    )}.html"
+                    <a href="${escHtml(getWcagUnderstandingUrl(wcagCode))}"
                       target="_blank" rel="noopener" class="criterion-link">
                       <strong>${escHtml(wcagCode)}</strong>
                       ${escHtml(wcagCriterion?.name ?? '')}
@@ -763,7 +830,7 @@ export function exportVpat(
             <tr class="rule-row" data-impact="${escHtml(v.impact)}">
               <td class="rule-num">${ruleIdx + 1}</td>
               <td>
-                <a href="${escHtml(helpUrl)}" target="_blank" rel="noopener"
+                <a href="${escHtml(safeHttpUrl(helpUrl))}" target="_blank" rel="noopener"
                    class="rule-link">${escHtml(v.ruleId)}</a>
                 ${isCustomRule(v.ruleId) ? '<span class="custom-badge">Custom</span>' : ''}
               </td>
@@ -773,9 +840,7 @@ export function exportVpat(
                 </span>
               </td>
               <td>
-                <a href="https://www.w3.org/WAI/WCAG21/Understanding/${escHtml(
-                  (RULE_TO_WCAG[v.ruleId] ?? '').replace(/\./g, '-')
-                )}.html" target="_blank" rel="noopener" class="wcag-link">
+                <a href="${escHtml(getWcagUnderstandingUrl(RULE_TO_WCAG[v.ruleId] ?? ''))}" target="_blank" rel="noopener" class="wcag-link">
                   ${escHtml(RULE_TO_WCAG[v.ruleId] ?? '—')}
                 </a>
               </td>
@@ -1956,7 +2021,7 @@ export function exportVpat(
           <strong>A11y Simulator</strong> — Accessibility Report
         </div>
         <h1 class="report-header__title">Accessibility Report — ${escHtml(hostDomain)}</h1>
-        <a href="${escHtml(summary.startUrl)}" target="_blank" rel="noopener" class="report-header__url font-mono">${escHtml(summary.startUrl)}${NEW_TAB_SUFFIX}</a>
+        <a href="${escHtml(safeHttpUrl(summary.startUrl, '#'))}" target="_blank" rel="noopener" class="report-header__url font-mono">${escHtml(summary.startUrl)}${NEW_TAB_SUFFIX}</a>
       </div>
       <div class="score-block">
         ${scoreRingSvg88}
@@ -1996,7 +2061,7 @@ export function exportVpat(
           </div>
           <div class="meta-item">
             <span class="meta-label">URL</span>
-            <a href="${escHtml(summary.startUrl)}" target="_blank" rel="noopener" class="meta-value meta-value--mono" title="${escHtml(summary.startUrl)}" style="color: var(--c-accent); text-decoration: underline;">${escHtml(truncatedStartUrl)}${NEW_TAB_SUFFIX}</a>
+            <a href="${escHtml(safeHttpUrl(summary.startUrl, '#'))}" target="_blank" rel="noopener" class="meta-value meta-value--mono" title="${escHtml(summary.startUrl)}" style="color: var(--c-accent); text-decoration: underline;">${escHtml(truncatedStartUrl)}${NEW_TAB_SUFFIX}</a>
           </div>
           <div class="meta-item">
             <span class="meta-label">Scan Method</span>

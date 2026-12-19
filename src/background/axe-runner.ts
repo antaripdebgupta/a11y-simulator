@@ -1,6 +1,7 @@
 import type { Result } from 'axe-core';
 import axeCoreFileUrl from 'axe-core/axe.min.js?url';
-import { countWcagViolationsBySeverity } from '../shared/violation-utils';
+import { EXTENSION_EXCLUDE_SELECTORS } from '../shared/constants';
+import type { ComponentFramework } from '../shared/messages';
 
 const WCAG_TAGS = [
   'wcag2a',
@@ -36,6 +37,7 @@ const toResultArray = (value: unknown): Result[] =>
   Array.isArray(value) ? (value as Result[]) : [];
 
 const logViolationRules = (violations: Result[]): void => {
+  if (!import.meta.env?.DEV) return;
   if (violations.length === 0) {
     console.debug('[Axe Runner] No WCAG violations detected');
     return;
@@ -180,10 +182,12 @@ const _doRunAxeScanForTab = async (tabId: number, isAutoScan = false): Promise<R
     const scanResult = await chrome.scripting.executeScript({
       target: { tabId },
       world: 'ISOLATED',
-      args: [WCAG_TAGS, rulesObj, isAutoScan],
-      func: async (tagsArg, rulesArg, isAutoScanArg) => {
+      args: [WCAG_TAGS, rulesObj, isAutoScan, [...EXTENSION_EXCLUDE_SELECTORS]],
+      func: async (tagsArg, rulesArg, isAutoScanArg, excludeArg) => {
         const tags = tagsArg as readonly string[];
         const rules = rulesArg as Record<string, { enabled: boolean }>;
+        const excludeSelectors = excludeArg as string[];
+        const excludeJoined = excludeSelectors.join(', ');
         try {
           const maybeAxe = (
             globalThis as unknown as { axe?: { run?: Function; configure?: Function } }
@@ -270,15 +274,7 @@ const _doRunAxeScanForTab = async (tabId: number, isAutoScan = false): Promise<R
           ).run(
             {
               include: ['html'],
-              exclude: [
-                '[data-a11y-simulator]',
-                '[data-a11y-overlay]',
-                '.a11y-reading-order-overlay',
-                '.a11y-tab-order-badge',
-                '#a11y-sr-root',
-                '#a11y-filter-svg',
-                '#a11y-highlighter-style',
-              ],
+              exclude: excludeSelectors,
             },
             {
               runOnly: { type: 'tag', values: [...tags] },
@@ -354,10 +350,7 @@ const _doRunAxeScanForTab = async (tabId: number, isAutoScan = false): Promise<R
             { name: 'Thai', lang: 'th', test: (s) => /[\u0E00-\u0E7F]/.test(s) },
           ];
 
-          const isSimEl = (el: Element): boolean =>
-            el.closest(
-              '[data-a11y-simulator], [data-a11y-overlay], .a11y-reading-order-overlay, .a11y-tab-order-badge, #a11y-sr-root, #a11y-filter-svg'
-            ) !== null;
+          const isSimEl = (el: Element): boolean => el.closest(excludeJoined) !== null;
 
           const videoNodes = Array.from(document.querySelectorAll('video')).filter(
             (v) => !isSimEl(v)
@@ -440,7 +433,7 @@ const _doRunAxeScanForTab = async (tabId: number, isAutoScan = false): Promise<R
                 .slice(0, 200);
 
               allTextEls.forEach((el) => {
-                const text = (el as HTMLElement).innerText?.trim() || '';
+                const text = ((el as HTMLElement).textContent ?? '').trim();
                 if (text.length < 10) return;
                 const closestLang = (el as HTMLElement).closest('[lang]');
                 if (closestLang) return;
@@ -599,27 +592,6 @@ const _doRunAxeScanForTab = async (tabId: number, isAutoScan = false): Promise<R
       `[Axe Runner] Returning ${violations.length} violations, ${needsReview.length} needs-review`
     );
     logViolationRules(violations);
-
-    // Compute severity breakdown counts using node totals
-    const severityCounts = countWcagViolationsBySeverity(violations);
-    const counts = {
-      critical: severityCounts.critical,
-      serious: severityCounts.serious,
-      moderate: severityCounts.moderate,
-      minor: severityCounts.minor,
-    };
-
-    try {
-      await chrome.storage.local.set({
-        a11y_severity_counts: counts,
-        [`violations_${tabId}`]: violations,
-        [`needs_review_${tabId}`]: needsReview,
-        [`violationCount_${tabId}`]: severityCounts.total,
-      });
-    } catch (err) {
-      console.error('[Axe Runner] Failed to save scan results/counts to storage:', err);
-    }
-
     return violations;
   } catch (error) {
     const errorMsg = error instanceof Error ? error.message : String(error);
@@ -634,5 +606,207 @@ const _doRunAxeScanForTab = async (tabId: number, isAutoScan = false): Promise<R
     }
 
     return [];
+  }
+};
+
+export interface ResolvedMainWorldComponent {
+  name: string;
+  framework: ComponentFramework;
+  depth: number;
+  file?: string;
+}
+
+/**
+ * Executes inside the target tab's MAIN JavaScript world to inspect React Fiber,
+ * Vue 2/3, and Angular DOM expando properties (invisible from ISOLATED content scripts),
+ * returning plain JSON metadata keyed by CSS selector.
+ */
+export const resolveComponentsForTab = async (
+  tabId: number,
+  selectors: string[]
+): Promise<Record<string, ResolvedMainWorldComponent | null>> => {
+  if (!tabId || tabId <= 0 || selectors.length === 0) return {};
+  const boundedSelectors = selectors.slice(0, 200);
+  try {
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: 'MAIN',
+      args: [boundedSelectors],
+      func: (sels: string[]) => {
+        const REACT_KEYS = ['__reactFiber$', '__reactInternalInstance$'];
+        const MAX_DEPTH = 25;
+
+        const getReactName = (fiber: unknown): string | null => {
+          let node = fiber as Record<string, unknown> | null;
+          let guard = 0;
+          while (node && guard++ < 50) {
+            try {
+              const t = node['type'] as
+                Record<string, unknown> | ((...args: unknown[]) => unknown) | null;
+              if (typeof t === 'function') {
+                const fn = t as { name?: string; displayName?: string };
+                if (fn.displayName && /^[A-Z]/.test(fn.displayName)) return fn.displayName;
+                if (fn.name && fn.name.length > 1 && /^[A-Z]/.test(fn.name)) return fn.name;
+              } else if (t && typeof t === 'object') {
+                const obj = t as Record<string, unknown>;
+                if (typeof obj['displayName'] === 'string' && /^[A-Z]/.test(obj['displayName'])) {
+                  return obj['displayName'];
+                }
+                const inner = obj['type'] as Record<string, unknown> | null;
+                if (inner && typeof inner['displayName'] === 'string') return inner['displayName'];
+                const render = obj['render'] as Record<string, unknown> | null;
+                if (render && typeof render['displayName'] === 'string') {
+                  return render['displayName'];
+                }
+              }
+            } catch {
+              // ignore
+            }
+            node = (node['return'] as Record<string, unknown> | null) ?? null;
+          }
+          return null;
+        };
+
+        const detectOnElement = (
+          startEl: Element
+        ): {
+          name: string;
+          framework: 'react' | 'vue' | 'angular';
+          depth: number;
+          file?: string;
+        } | null => {
+          // 1. React
+          let cur: Element | null = startEl;
+          let depth = 0;
+          while (cur && depth < MAX_DEPTH) {
+            try {
+              const keys = Object.keys(cur);
+              for (const prefix of REACT_KEYS) {
+                const k = keys.find((key) => key.startsWith(prefix));
+                if (k) {
+                  const fiber = (cur as unknown as Record<string, unknown>)[k];
+                  const name = getReactName(fiber);
+                  if (name) {
+                    let file: string | undefined;
+                    let fNode = fiber as Record<string, unknown> | null;
+                    let g = 0;
+                    while (fNode && g++ < 30) {
+                      const dbg = fNode['_debugSource'] as Record<string, unknown> | null;
+                      if (dbg && typeof dbg['fileName'] === 'string') {
+                        file = dbg['fileName'].split('/').slice(-2).join('/').slice(0, 120);
+                        break;
+                      }
+                      fNode = (fNode['return'] as Record<string, unknown> | null) ?? null;
+                    }
+                    return {
+                      name: String(name).slice(0, 120),
+                      framework: 'react',
+                      depth,
+                      ...(file ? { file } : {}),
+                    };
+                  }
+                }
+              }
+            } catch {
+              // ignore
+            }
+            cur = cur.parentElement;
+            depth++;
+          }
+
+          // 2. Vue 3 & Vue 2
+          cur = startEl;
+          depth = 0;
+          while (cur && depth < MAX_DEPTH) {
+            try {
+              const rec = cur as unknown as Record<string, unknown>;
+              const vue3 = rec['__vueParentComponent'] as Record<string, unknown> | undefined;
+              if (vue3) {
+                const vt = vue3['type'] as Record<string, unknown> | undefined;
+                const appCtx = vue3['appContext'] as Record<string, unknown> | undefined;
+                const name =
+                  (vt?.['name'] as string | undefined) ??
+                  (vt?.['__name'] as string | undefined) ??
+                  (vt?.['displayName'] as string | undefined) ??
+                  ((
+                    (appCtx?.['app'] as Record<string, unknown> | undefined)?.['_component'] as
+                      Record<string, unknown> | undefined
+                  )?.['name'] as string | undefined);
+                if (name && /^[A-Z]/.test(name)) {
+                  return { name: String(name).slice(0, 120), framework: 'vue', depth };
+                }
+              }
+              const vue2 = rec['__vue__'] as Record<string, unknown> | undefined;
+              if (vue2) {
+                const opts = vue2['$options'] as Record<string, unknown> | undefined;
+                const vnode = vue2['$vnode'] as Record<string, unknown> | undefined;
+                const name =
+                  (opts?.['name'] as string | undefined) ??
+                  (opts?.['_componentTag'] as string | undefined) ??
+                  (typeof vnode?.['tag'] === 'string'
+                    ? vnode['tag'].replace(/^vue-component-\d+-/, '')
+                    : undefined);
+                if (name && /^[A-Z]/.test(name)) {
+                  return { name: String(name).slice(0, 120), framework: 'vue', depth };
+                }
+              }
+            } catch {
+              // ignore
+            }
+            cur = cur.parentElement;
+            depth++;
+          }
+
+          // 3. Angular
+          cur = startEl;
+          depth = 0;
+          while (cur && depth < MAX_DEPTH) {
+            try {
+              if ((cur as unknown as Record<string, unknown>)['__ngContext__']) {
+                const tag = cur.tagName.toLowerCase();
+                if (tag.includes('-') || tag.startsWith('app-')) {
+                  const name = tag
+                    .split('-')
+                    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+                    .join('')
+                    .slice(0, 120);
+                  return { name, framework: 'angular', depth };
+                }
+              }
+            } catch {
+              // ignore
+            }
+            cur = cur.parentElement;
+            depth++;
+          }
+
+          return null;
+        };
+
+        const out: Record<
+          string,
+          {
+            name: string;
+            framework: 'react' | 'vue' | 'angular';
+            depth: number;
+            file?: string;
+          } | null
+        > = {};
+        for (const sel of sels) {
+          if (typeof sel !== 'string' || !sel) continue;
+          try {
+            const cleanSel = sel.split('::')[0]?.trim() || sel;
+            const el = document.querySelector(cleanSel);
+            out[sel] = el ? detectOnElement(el) : null;
+          } catch {
+            out[sel] = null;
+          }
+        }
+        return out;
+      },
+    });
+    return (res?.result as Record<string, ResolvedMainWorldComponent | null> | undefined) ?? {};
+  } catch {
+    return {};
   }
 };

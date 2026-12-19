@@ -7,6 +7,7 @@ import type { Result } from 'axe-core';
 import axe from 'axe-core';
 import { Popup } from '../../src/popup/Popup';
 import { SidePanel } from '../../src/sidepanel/SidePanel';
+import { AriaTreeTab } from '../../src/sidepanel/AriaTreeTab';
 
 function formatViolations(violations: Result[]): string {
   if (violations.length === 0) return '';
@@ -125,6 +126,78 @@ describe('Self-audit: SidePanel', () => {
       fireEvent.click(crawlTab);
     });
 
+    await assertNoViolations(container);
+  });
+
+  it('has zero axe violations on a populated ARIA tree and supports roving tabindex Arrow navigation (A11Y-02)', async () => {
+    (chrome.tabs.query as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+      (_queryInfo: unknown, cb?: (tabs: Array<{ id: number }>) => void) => {
+        const tabs = [{ id: 1 }];
+        if (typeof cb === 'function') cb(tabs);
+        return Promise.resolve(tabs);
+      }
+    );
+    vi.mocked(chrome.tabs.sendMessage).mockImplementation(((
+      _tabId: number,
+      msg: { type?: string }
+    ) => {
+      if (msg?.type === 'REQUEST_ARIA_TREE') {
+        return Promise.resolve({
+          tree: [
+            {
+              tagName: 'body',
+              role: 'generic',
+              name: '',
+              depth: 0,
+              hasIssue: false,
+              selector: 'body',
+              children: [
+                {
+                  tagName: 'main',
+                  role: 'main',
+                  name: 'Main Content',
+                  depth: 1,
+                  hasIssue: false,
+                  selector: 'main',
+                  children: [
+                    {
+                      tagName: 'button',
+                      role: 'button',
+                      name: 'Submit',
+                      depth: 2,
+                      hasIssue: true,
+                      selector: 'button#submit',
+                      children: [],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ total: 0, mismatches: 0, active: false });
+    }) as unknown as typeof chrome.tabs.sendMessage);
+
+    const { container, findAllByRole } = render(
+      <AriaTreeTab violations={[]} onHighlight={vi.fn()} />
+    );
+
+    const treeItems = await findAllByRole('treeitem');
+    expect(treeItems.length).toBe(3);
+    // Roving tabindex: only root item starts tabbable
+    expect(treeItems[0]?.tabIndex).toBe(0);
+    expect(treeItems[1]?.tabIndex).toBe(-1);
+
+    // ArrowDown moves roving focus to second item
+    await act(async () => {
+      treeItems[0]?.focus();
+      fireEvent.keyDown(treeItems[0]!, { key: 'ArrowDown' });
+    });
+    expect(treeItems[1]?.tabIndex).toBe(0);
+    expect(document.activeElement).toBe(treeItems[1]);
+
+    // Verify 0 nested-interactive or ARIA violations on populated tree
     await assertNoViolations(container);
   });
 });

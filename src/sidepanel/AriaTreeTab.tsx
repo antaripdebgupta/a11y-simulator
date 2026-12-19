@@ -122,16 +122,12 @@ export const AriaTreeTab: React.FC<AriaTreeTabProps> = ({ violations, onHighligh
       }
     };
 
-    fetchStats();
-    const interval = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void fetchStats();
-    }, 1500);
+    void fetchStats();
 
     return () => {
       active = false;
-      window.clearInterval(interval);
     };
-  }, []);
+  }, [violations]);
 
   const loadAriaTree = useCallback(async (): Promise<void> => {
     setIsLoadingTree(true);
@@ -306,6 +302,7 @@ export const AriaTreeTab: React.FC<AriaTreeTabProps> = ({ violations, onHighligh
               key={`root-${node.tagName}-${i}`}
               node={node}
               depth={0}
+              isRootFirst={i === 0}
               searchQuery={treeSearchQuery}
               onHighlight={onHighlight}
             />

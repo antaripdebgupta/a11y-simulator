@@ -1,9 +1,10 @@
-import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { AriaTreeNode as AriaTreeNodeType } from '../../shared/messages';
 
 interface AriaTreeNodeProps {
   node: AriaTreeNodeType;
   depth: number;
+  isRootFirst?: boolean;
   searchQuery: string;
   onHighlight: (selector: string) => void;
 }
@@ -74,13 +75,30 @@ const shouldNodeStartExpanded = (node: AriaTreeNodeType, depth: number): boolean
   return false;
 };
 
+const moveRovingTreeFocus = (currentRow: HTMLElement, nextRow: HTMLElement | undefined): void => {
+  if (!nextRow || nextRow === currentRow) return;
+  const tree = currentRow.closest('[role="tree"]');
+  if (tree) {
+    tree.querySelectorAll<HTMLElement>('[role="treeitem"]').forEach((item) => {
+      item.tabIndex = item === nextRow ? 0 : -1;
+    });
+  } else {
+    currentRow.tabIndex = -1;
+    nextRow.tabIndex = 0;
+  }
+  nextRow.focus();
+};
+
 export const AriaTreeNode: React.FC<AriaTreeNodeProps> = ({
   node,
   depth,
+  isRootFirst = false,
   searchQuery,
   onHighlight,
 }) => {
   const [expanded, setExpanded] = useState(() => shouldNodeStartExpanded(node, depth));
+  const [isFocused, setIsFocused] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setExpanded(shouldNodeStartExpanded(node, depth));
@@ -102,13 +120,76 @@ export const AriaTreeNode: React.FC<AriaTreeNodeProps> = ({
   }, [hasChildren, toggleExpand, node.selector, isTruncated, onHighlight]);
 
   const handleKeyDown = useCallback(
-    (event: React.KeyboardEvent): void => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        handleRowClick();
+    (event: React.KeyboardEvent<HTMLDivElement>): void => {
+      const currentEl = event.currentTarget;
+      const tree = currentEl.closest('[role="tree"]');
+      const visibleItems = tree
+        ? Array.from(tree.querySelectorAll<HTMLElement>('[role="treeitem"]'))
+        : [];
+      const currentIdx = visibleItems.indexOf(currentEl);
+
+      switch (event.key) {
+        case 'Enter':
+        case ' ':
+          event.preventDefault();
+          handleRowClick();
+          break;
+        case 'h':
+        case 'H':
+          if (node.selector && !isTruncated) {
+            event.preventDefault();
+            onHighlight(node.selector);
+          }
+          break;
+        case 'ArrowDown':
+          if (currentIdx !== -1 && currentIdx + 1 < visibleItems.length) {
+            event.preventDefault();
+            moveRovingTreeFocus(currentEl, visibleItems[currentIdx + 1]);
+          }
+          break;
+        case 'ArrowUp':
+          if (currentIdx > 0) {
+            event.preventDefault();
+            moveRovingTreeFocus(currentEl, visibleItems[currentIdx - 1]);
+          }
+          break;
+        case 'ArrowRight':
+          if (hasChildren) {
+            event.preventDefault();
+            if (!expanded) {
+              setExpanded(true);
+            } else if (currentIdx !== -1 && currentIdx + 1 < visibleItems.length) {
+              moveRovingTreeFocus(currentEl, visibleItems[currentIdx + 1]);
+            }
+          }
+          break;
+        case 'ArrowLeft':
+          event.preventDefault();
+          if (hasChildren && expanded) {
+            setExpanded(false);
+          } else {
+            const parentGroup = currentEl.parentElement?.closest('[role="group"]');
+            const parentItem = parentGroup?.previousElementSibling as HTMLElement | null;
+            if (parentItem && parentItem.getAttribute('role') === 'treeitem') {
+              moveRovingTreeFocus(currentEl, parentItem);
+            }
+          }
+          break;
+        case 'Home':
+          if (visibleItems.length > 0) {
+            event.preventDefault();
+            moveRovingTreeFocus(currentEl, visibleItems[0]);
+          }
+          break;
+        case 'End':
+          if (visibleItems.length > 0) {
+            event.preventDefault();
+            moveRovingTreeFocus(currentEl, visibleItems[visibleItems.length - 1]);
+          }
+          break;
       }
     },
-    [handleRowClick]
+    [handleRowClick, hasChildren, expanded, node.selector, isTruncated, onHighlight]
   );
 
   const handleInspectClick = useCallback(
@@ -187,15 +268,18 @@ export const AriaTreeNode: React.FC<AriaTreeNodeProps> = ({
   return (
     <div className="aria-tree__subtree">
       <div
+        ref={rowRef}
         className={rowClasses}
         style={indentStyle}
         role="treeitem"
         aria-expanded={hasChildren ? expanded : undefined}
-        aria-selected={false}
-        tabIndex={0}
+        aria-selected={isFocused}
+        tabIndex={isRootFirst ? 0 : -1}
+        onFocus={() => setIsFocused(true)}
+        onBlur={() => setIsFocused(false)}
         onClick={handleRowClick}
         onKeyDown={handleKeyDown}
-        aria-label={`${node.role} ${node.name || node.tagName}`}
+        aria-label={`${node.role} ${node.name || node.tagName}${node.hasIssue ? ', has accessibility issue' : ''}`}
       >
         {/* Expand/collapse chevron */}
         <span className="aria-tree__toggle" aria-hidden="true">
@@ -218,15 +302,14 @@ export const AriaTreeNode: React.FC<AriaTreeNodeProps> = ({
         {node.hasIssue && WARNING_ICON}
 
         {!isTruncated && node.selector && (
-          <button
-            type="button"
+          <span
             className="aria-tree__inspect-btn"
+            aria-hidden="true"
             onClick={handleInspectClick}
-            aria-label={`Highlight element: ${node.selector}`}
-            title="Highlight element in page"
+            title="Highlight element in page (or press H)"
           >
             ◎
-          </button>
+          </span>
         )}
       </div>
 

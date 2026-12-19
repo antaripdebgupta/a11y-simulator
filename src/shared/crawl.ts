@@ -62,4 +62,5 @@ export interface CrawlState {
   visited: string[];
   errors: CrawlErrorPagePayload[];
   startedAt: string;
+  crawlTabId?: number;
 }

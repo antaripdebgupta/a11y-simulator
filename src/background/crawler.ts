@@ -21,6 +21,7 @@ const PAGE_SCAN_TIMEOUT_MS = 30_000;
 const BETWEEN_PAGES_DELAY_MS = 800;
 const MAX_QUEUE_SIZE = 50;
 let activeCrawl: CrawlState | null = null;
+let activeCrawlTabId: number | null = null;
 let stopRequested = false;
 const INJECT_FALLBACK_AFTER_MS = 2000;
 
@@ -144,13 +145,41 @@ function isSameDomain(url: string, startUrl: string, includeSubdomains: boolean)
   }
 }
 
-function matchesExcludePattern(url: string, patterns: string[]): boolean {
-  return patterns.some((p) => {
+const MAX_EXCLUDE_PATTERN_LENGTH = 200;
+const MAX_URL_MATCH_LENGTH = 2048;
+
+/**
+ * Detects regex constructs prone to catastrophic backtracking (nested quantifiers
+ * such as `(a+)+`, `(.*)*`, `([a-z]+)*`, or quantified groups with inner quantifiers).
+ */
+function hasUnsafeBacktrackingRegex(pattern: string): boolean {
+  if (pattern.length > MAX_EXCLUDE_PATTERN_LENGTH) return true;
+  // Reject nested quantifiers: a group containing a quantifier that is itself quantified,
+  // or adjacent quantifiers after group close.
+  if (/\([^()]*[+*?{][^()]*\)\s*(?:[+*?]|\{\d+)/.test(pattern)) {
+    return true;
+  }
+  // Reject overlapping wildcard sequences like .*.*.*+
+  if (/(?:\.\*){4,}/.test(pattern)) {
+    return true;
+  }
+  return false;
+}
+
+export function matchesExcludePattern(url: string, patterns: string[]): boolean {
+  const boundedUrl = url.length > MAX_URL_MATCH_LENGTH ? url.slice(0, MAX_URL_MATCH_LENGTH) : url;
+  return patterns.some((rawPattern) => {
+    const p = rawPattern.trim();
+    if (!p) return false;
+    if (boundedUrl.includes(p)) return true;
+    if (hasUnsafeBacktrackingRegex(p)) {
+      return false;
+    }
     try {
-      return url.includes(p) || new RegExp(p).test(url);
+      return new RegExp(p).test(boundedUrl);
     } catch {
-      // Invalid regex — fall back to plain string match
-      return url.includes(p);
+      // Invalid regex — plain substring check above already ran
+      return false;
     }
   });
 }
@@ -269,8 +298,8 @@ async function scanPage(tabId: number, url: string, loadTimeMs: number): Promise
 
       return {
         selector,
-        html: scrubValueAttr(openingTag),
-        failureSummary: n.failureSummary ?? '',
+        html: scrubValueAttr(openingTag).slice(0, 300),
+        failureSummary: (n.failureSummary ?? '').slice(0, 300),
       };
     }),
   }));
@@ -440,6 +469,7 @@ export async function startCrawl(
   // loadUrl() owns the first navigation and its 'complete' event is unambiguous.
   const tab = await chrome.tabs.create({ url: 'about:blank', active: false, pinned: false });
   const tabId = tab.id!;
+  activeCrawlTabId = tabId;
 
   activeCrawl = {
     crawlId,
@@ -450,6 +480,7 @@ export async function startCrawl(
     visited: [],
     errors: [],
     startedAt,
+    crawlTabId: tabId,
   };
 
   try {
@@ -590,6 +621,20 @@ export async function startCrawl(
         }
       }
 
+      // Checkpoint crawl progress to storage after each page (also resets MV3 SW idle timer)
+      activeCrawl = {
+        crawlId,
+        status: 'running',
+        config,
+        pages: [...pages],
+        queue: [...queue],
+        visited: [...visited],
+        errors: [...errors],
+        startedAt,
+        crawlTabId: tabId,
+      };
+      await chrome.storage.local.set({ activeCrawl }).catch(() => {});
+
       // Rate-limit — be polite to the target server
       if (queue.length > 0) {
         await new Promise((r) => setTimeout(r, BETWEEN_PAGES_DELAY_MS));
@@ -612,9 +657,15 @@ export async function startCrawl(
       activeCrawl: null,
     });
     activeCrawl = null;
+    activeCrawlTabId = null;
 
     broadcastComplete({ crawlId, summary, pages, durationMs });
   }
+}
+
+/** Returns the background tab ID currently owned by an active crawl, if any. */
+export function getActiveCrawlTabId(): number | null {
+  return activeCrawlTabId;
 }
 
 /** Request a graceful stop. The crawl loop will halt after the current page. */
@@ -626,4 +677,23 @@ export function stopCrawl(): void {
 /** Returns the current crawl lifecycle status. */
 export function getCrawlStatus(): CrawlStatus {
   return activeCrawl?.status ?? 'idle';
+}
+
+/**
+ * Closes any orphaned background crawl tab left behind if the MV3 service worker
+ * or browser terminated mid-crawl, and clears stale `activeCrawl` state.
+ */
+export async function recoverOrCleanupStaleCrawl(): Promise<void> {
+  if (activeCrawl?.status === 'running') return;
+  try {
+    const stored = await chrome.storage.local.get('activeCrawl');
+    const saved = stored.activeCrawl as CrawlState | null | undefined;
+    if (!saved) return;
+    if (typeof saved.crawlTabId === 'number' && saved.crawlTabId > 0) {
+      await chrome.tabs.remove(saved.crawlTabId).catch(() => {});
+    }
+    await chrome.storage.local.set({ activeCrawl: null });
+  } catch {
+    // Storage unavailable during teardown — ignore
+  }
 }

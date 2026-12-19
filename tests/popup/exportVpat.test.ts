@@ -1,6 +1,10 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { Result } from 'axe-core';
-import { exportVpat, exportSinglePageVpat } from '../../src/popup/utils/exportVpat';
+import {
+  exportVpat,
+  exportSinglePageVpat,
+  getWcagUnderstandingUrl,
+} from '../../src/popup/utils/exportVpat';
 import type { CrawlPageResult, CrawlSummary, CrawlViolationSummary } from '../../src/shared/crawl';
 
 // ─── Browser API stubs ───────────────────────────────────────────────────────
@@ -392,5 +396,26 @@ describe('exportSinglePageVpat', () => {
 
     const downloadAttr = mockAnchor.download as string;
     expect(downloadAttr).toMatch(/^vpat-mysite\.io-\d{4}-\d{2}-\d{2}\.html$/);
+  });
+
+  it('uses canonical W3C WCAG 2.2 Understanding slug URLs instead of 404 numeric IDs (BUG-03)', () => {
+    expect(getWcagUnderstandingUrl('1.1.1')).toBe(
+      'https://www.w3.org/WAI/WCAG22/Understanding/non-text-content.html'
+    );
+    expect(getWcagUnderstandingUrl('1.4.3')).toBe(
+      'https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html'
+    );
+    expect(getWcagUnderstandingUrl('2.5.8')).toBe(
+      'https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html'
+    );
+
+    const violation = makeAxeResult({
+      helpUrl: 'javascript:alert(1)',
+    });
+    exportSinglePageVpat('javascript:alert(2)', 'Home', [violation]);
+
+    expect(capturedHtml).not.toMatch(/Understanding\/\d+-\d+-\d+\.html/);
+    expect(capturedHtml).toContain('Understanding/contrast-minimum.html');
+    expect(capturedHtml).not.toContain('href="javascript:');
   });
 });
